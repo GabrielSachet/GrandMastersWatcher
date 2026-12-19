@@ -1,20 +1,25 @@
 #!/usr/bin/env bash
-# Commita e envia a pasta data/ se houver mudancas.
+# Commita e envia o conteudo de data/ (que e um clone do repositorio PRIVADO
+# de dados) se houver mudancas. Nao mexe no repositorio de codigo.
 set -euo pipefail
+
+cd "${DATA_DIR:-data}"
 
 git config user.name "club-tracker-bot"
 git config user.email "club-tracker-bot@users.noreply.github.com"
 
-git add data
+git add -A .
 if git diff --cached --quiet; then
   echo "Sem mudancas para commitar."
   exit 0
 fi
 
-git commit -m "dados: atualizacao $(date -u +%Y-%m-%dT%H:%MZ)"
+git commit -q -m "dados: atualizacao $(date -u +%Y-%m-%dT%H:%MZ)"
 
+BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 for i in 1 2 3; do
-  if git pull --rebase --autostash origin "${GITHUB_REF_NAME:-main}" && git push origin "HEAD:${GITHUB_REF_NAME:-main}"; then
+  if git pull -q --rebase --autostash origin "$BRANCH" && git push -q origin "HEAD:$BRANCH"; then
+    echo "Dados enviados."
     exit 0
   fi
   sleep 5
