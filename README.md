@@ -72,3 +72,7 @@ python3 reports.py --weekly               # gera planilha, relatório diário e 
 python3 -m unittest discover -s tests     # testes
 ```
 A pasta `data/` está no `.gitignore` do repositório de código.
+
+## Site privado (painel)
+
+A pasta `site/` tem o painel (membros, eventos, relatórios e downloads) para publicar no Cloudflare, protegido pelo Cloudflare Access. Guia completo em [`site/README.md`](site/README.md). Ele lê o repositório privado de dados com um token **só de leitura**, diferente do token de escrita do coletor.

@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Painel do clube</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="/style.css">
+</head>
+<body>
+  <header class="top">
+    <div>
+      <h1 id="club-name">Painel do clube</h1>
+      <p class="muted" id="club-sub">Carregando…</p>
+    </div>
+    <p class="muted who" id="who"></p>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Seções">
+    <button role="tab" data-tab="resumo" aria-selected="true">Resumo</button>
+    <button role="tab" data-tab="membros" aria-selected="false">Membros</button>
+    <button role="tab" data-tab="eventos" aria-selected="false">Eventos</button>
+    <button role="tab" data-tab="relatorios" aria-selected="false">Relatórios</button>
+  </nav>
+
+  <main>
+    <div id="error" class="error" hidden></div>
+    <section id="tab-resumo" role="tabpanel"></section>
+    <section id="tab-membros" role="tabpanel" hidden></section>
+    <section id="tab-eventos" role="tabpanel" hidden></section>
+    <section id="tab-relatorios" role="tabpanel" hidden></section>
+  </main>
+
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
