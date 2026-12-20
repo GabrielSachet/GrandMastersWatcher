@@ -31,6 +31,7 @@ Tag, Nome, Cargo, Troféus, Ganho 24h/7d/30d, Última mudança de troféus, Dias
 |---|---|---|
 | `collect.yml` | de hora em hora (consulta a cada 60 s por ~55 min) | coleta e grava eventos |
 | `reports.yml` | todo dia às 06:10 (Brasília) | gera planilha e relatórios |
+| `publish-site.yml` | a cada 30 minutos | publica o painel (dados criptografados) no GitHub Pages |
 
 Os dois também podem ser executados manualmente em Actions > nome do workflow > Run workflow.
 
@@ -73,6 +74,6 @@ python3 -m unittest discover -s tests     # testes
 ```
 A pasta `data/` está no `.gitignore` do repositório de código.
 
-## Site privado (painel)
+## Painel com senha (GitHub Pages)
 
-A pasta `site/` tem o painel (membros, eventos, relatórios e downloads) para publicar no Cloudflare, protegido pelo Cloudflare Access. Guia completo em [`site/README.md`](site/README.md). Ele lê o repositório privado de dados com um token **só de leitura**, diferente do token de escrita do coletor.
+A pasta `site/` tem o painel (membros, eventos, relatórios e downloads). Os dados são criptografados com uma senha antes de publicar, então o site pode ficar no GitHub Pages sem expor nada. Precisa só do secret `SITE_PASSWORD`. Guia completo em [`site/README.md`](site/README.md).

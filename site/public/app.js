@@ -1,4 +1,6 @@
-import { renderMarkdown } from "/md.js";
+import { renderMarkdown } from "./md.js";
+import { decryptJson, WrongPasswordError } from "./crypto.js";
+import { createStore } from "./store.js";
 
 const ROLE_PT = { member: "Membro", senior: "Sênior", vicePresident: "Vice-presidente", president: "Presidente" };
 const TYPE_PT = {
@@ -6,6 +8,7 @@ const TYPE_PT = {
   name_changed: "Mudou de nome", trophies_changed: "Troféus", club_changed: "Clube alterado",
 };
 const TZ = "America/Sao_Paulo";
+const STORAGE_KEY = "painel_clube_senha";
 
 // ---------- utilidades ----------
 
@@ -21,36 +24,19 @@ function h(tag, props = {}, ...kids) {
   return el;
 }
 
+const $ = (id) => document.getElementById(id);
 const rolePt = (r) => ROLE_PT[r] || r || "";
 const fmtNum = (n) => (n == null ? "" : Number(n).toLocaleString("pt-BR"));
 const fmtSigned = (n) => (n == null ? "" : (n > 0 ? "+" : "") + Number(n).toLocaleString("pt-BR"));
 const fmtTs = (ts) => new Date(ts).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" });
 
 function showError(msg) {
-  const box = document.getElementById("error");
+  const box = $("error");
   box.textContent = msg || "";
   box.hidden = !msg;
 }
 
-async function api(path, { text = false } = {}) {
-  let res;
-  try {
-    res = await fetch(path, { headers: { Accept: text ? "text/markdown" : "application/json" } });
-  } catch {
-    throw new Error("Não foi possível carregar. Se a sessão expirou, recarregue a página.");
-  }
-  if (res.status === 401 || res.status === 403) throw new Error("Sem permissão ou sessão expirada. Recarregue a página.");
-  if (!res.ok) {
-    let msg = `Erro ${res.status}`;
-    try { msg = (await res.json()).error || msg; } catch { /* sem corpo JSON */ }
-    throw new Error(msg);
-  }
-  return text ? res.text() : res.json();
-}
-
-function signedCell(n) {
-  return h("td", { class: "num " + (n > 0 ? "pos" : n < 0 ? "neg" : "") }, fmtSigned(n));
-}
+const signedCell = (n) => h("td", { class: "num " + (n > 0 ? "pos" : n < 0 ? "neg" : "") }, fmtSigned(n));
 
 function statusBadge(s) {
   const cls = !s ? "" : s.startsWith("Ativo") ? "ok" : s.startsWith("Inativo") ? "bad" : "";
@@ -71,60 +57,151 @@ function eventDetail(ev) {
 }
 const eventPlayer = (ev) => (ev.type === "name_changed" ? ev.new : ev.name) || "";
 
+function downloadButton(name, label, cls) {
+  return h("button", {
+    type: "button", class: "btn " + cls,
+    onclick: () => {
+      const f = store.download(name);
+      if (!f) { showError("Arquivo ainda não gerado."); return; }
+      const url = URL.createObjectURL(new Blob([f.bytes], { type: f.type }));
+      const a = h("a", { href: url, download: name });
+      document.body.append(a);
+      a.click();
+      a.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
+  }, label);
+}
+
+// ---------- senha e dados ----------
+
+let store = null;
+let password = "";
+
+async function loadStore(pass) {
+  let res;
+  try {
+    res = await fetch("./data.enc.json", { cache: "no-store" });
+  } catch {
+    throw new Error("Não foi possível baixar os dados. Verifique a conexão.");
+  }
+  if (res.status === 404) throw new Error("Os dados ainda não foram publicados.");
+  if (!res.ok) throw new Error(`Erro ao baixar os dados (${res.status}).`);
+  let blob;
+  try { blob = await res.json(); } catch { throw new Error("Arquivo de dados inválido."); }
+  return createStore(await decryptJson(blob, pass));
+}
+
+function remember(pass) {
+  try {
+    if (pass) localStorage.setItem(STORAGE_KEY, pass);
+    else localStorage.removeItem(STORAGE_KEY);
+  } catch { /* armazenamento indisponivel */ }
+}
+
+function enterApp() {
+  $("lock").hidden = true;
+  $("app").hidden = false;
+  const when = store.generatedAt ? fmtTs(store.generatedAt) : "—";
+  $("updated").textContent = `Dados de ${when}`;
+  for (const k of Object.keys(loaded)) delete loaded[k];
+  selectTab(currentTab);
+}
+
+async function unlock(pass, keep) {
+  store = await loadStore(pass);
+  password = pass;
+  remember(keep ? pass : "");
+  enterApp();
+}
+
+function logout() {
+  store = null;
+  password = "";
+  remember("");
+  $("app").hidden = true;
+  $("lock").hidden = false;
+  $("pw").value = "";
+  $("pw").focus();
+}
+
+$("lock-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const btn = $("lock-btn"), err = $("lock-error");
+  btn.disabled = true;
+  btn.textContent = "Abrindo…";
+  err.hidden = true;
+  try {
+    await unlock($("pw").value, $("remember").checked);
+  } catch (ex) {
+    err.textContent = ex.message;
+    err.hidden = false;
+    $("pw").select();
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Entrar";
+  }
+});
+
+$("logout").addEventListener("click", logout);
+$("refresh").addEventListener("click", async () => {
+  const btn = $("refresh");
+  btn.disabled = true;
+  try {
+    store = await loadStore(password);
+    enterApp();
+    showError("");
+  } catch (ex) {
+    showError(ex instanceof WrongPasswordError ? "A senha mudou. Saia e entre de novo." : ex.message);
+  } finally {
+    btn.disabled = false;
+  }
+});
+
 // ---------- abas ----------
 
 const loaded = {};
-const tabs = {
-  resumo: renderResumo,
-  membros: renderMembros,
-  eventos: renderEventos,
-  relatorios: renderRelatorios,
-};
+let currentTab = "resumo";
+const tabs = { resumo: renderResumo, membros: renderMembros, eventos: renderEventos, relatorios: renderRelatorios };
 
 function selectTab(name) {
+  currentTab = name;
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-  for (const t of Object.keys(tabs)) document.getElementById(`tab-${t}`).hidden = t !== name;
+  for (const t of Object.keys(tabs)) $(`tab-${t}`).hidden = t !== name;
   showError("");
   if (!loaded[name]) {
     loaded[name] = true;
-    tabs[name](document.getElementById(`tab-${name}`)).catch((e) => { loaded[name] = false; showError(e.message); });
+    try { tabs[name]($(`tab-${name}`)); } catch (e) { loaded[name] = false; showError(e.message); }
   }
 }
 
+const noData = () => h("p", { class: "empty" }, "Ainda não há dados coletados.");
+
 // ---------- Resumo ----------
 
-let membersData = null;
-async function getMembers() {
-  if (!membersData) membersData = await api("/api/members");
-  return membersData;
-}
-
-async function renderResumo(root) {
-  root.replaceChildren(h("p", { class: "empty" }, "Carregando…"));
-  const [data, reports] = await Promise.all([getMembers(), api("/api/reports")]);
+function renderResumo(root) {
+  const data = store.members();
+  if (!data) { root.replaceChildren(noData()); return; }
+  const reports = store.reports();
   const inativos = data.members.filter((m) => (m.status || "").startsWith("Inativo")).length;
   const gain24 = data.members.reduce((s, m) => s + (m.gain24h || 0), 0);
 
-  document.getElementById("club-name").textContent = data.club.name || "Painel do clube";
-  document.getElementById("club-sub").textContent = [data.clubTag, data.club.type].filter(Boolean).join(" · ");
+  $("club-name").textContent = data.club.name || "Painel do clube";
+  $("club-sub").textContent = [data.clubTag, data.club.type].filter(Boolean).join(" · ");
 
   const card = (label, value) => h("div", { class: "card" }, h("div", { class: "label" }, label), h("div", { class: "value" }, value));
-  const cards = h("div", { class: "cards" },
+  const parts = [h("div", { class: "cards" },
     card("Membros", fmtNum(data.members.length)),
     card("Troféus do clube", fmtNum(data.club.trophies)),
     data.metricsAvailable ? card("Inativos", fmtNum(inativos)) : null,
     data.metricsAvailable ? card("Variação 24h", fmtSigned(gain24)) : null,
-  );
+  )];
+  if (!data.metricsAvailable) parts.push(h("p", { class: "muted" }, "As métricas (ganhos, inatividade) aparecem depois do primeiro relatório diário."));
 
-  const parts = [cards];
-  if (!data.metricsAvailable) {
-    parts.push(h("p", { class: "muted" }, "As métricas (ganhos, inatividade) aparecem depois do primeiro relatório diário."));
-  }
   const last = reports.daily[0];
   if (last) {
-    const md = await api(`/api/report?kind=daily&name=${encodeURIComponent(last)}`, { text: true });
     const body = h("div", { class: "report-body" });
-    body.innerHTML = renderMarkdown(md); // renderMarkdown escapa todo o conteudo
+    body.innerHTML = renderMarkdown(store.report("daily", last)); // renderMarkdown escapa todo o conteudo
     parts.push(h("h2", {}, "Último relatório diário"), body);
   }
   root.replaceChildren(...parts);
@@ -132,9 +209,9 @@ async function renderResumo(root) {
 
 // ---------- Membros ----------
 
-async function renderMembros(root) {
-  root.replaceChildren(h("p", { class: "empty" }, "Carregando…"));
-  const data = await getMembers();
+function renderMembros(root) {
+  const data = store.members();
+  if (!data) { root.replaceChildren(noData()); return; }
 
   const cols = [
     { key: "rank", label: "#", num: true },
@@ -154,15 +231,14 @@ async function renderMembros(root) {
   const search = h("input", { type: "search", placeholder: "Buscar nome ou tag", "aria-label": "Buscar membro" });
   const tbody = h("tbody");
   const thead = h("tr");
-
   const value = (m, c) => (c.get ? c.get(m) : m[c.key]);
 
   function draw() {
     const q = query.toLowerCase();
     let rows = data.members.map((m, i) => ({ ...m, rank: i + 1 })); // posicao por troféus
     if (q) rows = rows.filter((m) => `${m.name} ${m.tag}`.toLowerCase().includes(q));
+    const col = cols.find((c) => c.key === sortKey);
     rows.sort((a, b) => {
-      const col = cols.find((c) => c.key === sortKey);
       const va = value(a, col), vb = value(b, col);
       if (va == null || va === "") return 1;
       if (vb == null || vb === "") return -1;
@@ -173,12 +249,13 @@ async function renderMembros(root) {
         const v = value(m, c);
         if (c.signed) return signedCell(v);
         if (c.badge) return h("td", {}, statusBadge(v));
-        return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v) : v ?? "");
+        return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v) : (v ?? ""));
       })),
     ));
     thead.replaceChildren(...cols.map((c) =>
       h("th", {
-        class: "sortable" + (c.num ? " num" : ""), "aria-sort": sortKey === c.key ? (sortDir > 0 ? "ascending" : "descending") : "none",
+        class: "sortable" + (c.num ? " num" : ""),
+        "aria-sort": sortKey === c.key ? (sortDir > 0 ? "ascending" : "descending") : "none",
         onclick: () => { sortDir = sortKey === c.key ? -sortDir : (c.num ? -1 : 1); sortKey = c.key; draw(); },
       }, c.label + (sortKey === c.key ? (sortDir > 0 ? " ▲" : " ▼") : "")),
     ));
@@ -189,8 +266,8 @@ async function renderMembros(root) {
   root.replaceChildren(
     h("div", { class: "toolbar" },
       search, h("span", { class: "spacer" }),
-      h("a", { class: "btn", href: "/api/download/membros.xlsx" }, "Baixar XLSX"),
-      h("a", { class: "btn secondary", href: "/api/download/membros.csv" }, "Baixar CSV"),
+      downloadButton("membros.xlsx", "Baixar XLSX", ""),
+      downloadButton("membros.csv", "Baixar CSV", "secondary"),
     ),
     h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, thead), tbody)),
     h("p", { class: "muted" }, "Troféus e cargos vêm da última coleta. Ganhos, inatividade e status são recalculados uma vez por dia. Atividade = mudança de troféus."),
@@ -199,30 +276,26 @@ async function renderMembros(root) {
 
 // ---------- Eventos ----------
 
-async function renderEventos(root) {
+function renderEventos(root) {
   const days = h("select", { "aria-label": "Período" },
-    [["1", "Último dia"], ["7", "Últimos 7 dias"], ["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"]].map(([v, t]) => h("option", { value: v, selected: v === "7" }, t)));
+    [["1", "Último dia"], ["7", "Últimos 7 dias"], ["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"]]
+      .map(([v, t]) => h("option", { value: v, selected: v === "7" }, t)));
   const type = h("select", { "aria-label": "Tipo de evento" },
     h("option", { value: "" }, "Todos os tipos"),
     Object.entries(TYPE_PT).map(([v, t]) => h("option", { value: v }, t)));
   const q = h("input", { type: "search", placeholder: "Nome ou tag", "aria-label": "Buscar jogador" });
   const info = h("p", { class: "muted" });
   const tbody = h("tbody");
-  let timer = null;
 
-  async function load() {
-    info.textContent = "Carregando…";
-    const params = new URLSearchParams({ days: days.value, type: type.value, q: q.value.trim(), limit: "500" });
-    try {
-      const r = await api(`/api/events?${params}`);
-      tbody.replaceChildren(...r.events.map((ev) =>
-        h("tr", {}, h("td", {}, fmtTs(ev.ts)), h("td", {}, TYPE_PT[ev.type] || ev.type), h("td", {}, eventPlayer(ev)), h("td", {}, ev.tag || ""), h("td", {}, eventDetail(ev)))));
-      info.textContent = `${fmtNum(r.total)} evento(s)` + (r.truncated ? `; mostrando os ${fmtNum(r.events.length)} mais recentes. Refine os filtros.` : ".");
-      showError("");
-    } catch (e) { info.textContent = ""; showError(e.message); }
+  function load() {
+    const r = store.events({ days: days.value, type: type.value, q: q.value, limit: 500 });
+    tbody.replaceChildren(...r.events.map((ev) =>
+      h("tr", {}, h("td", {}, fmtTs(ev.ts)), h("td", {}, TYPE_PT[ev.type] || ev.type),
+        h("td", {}, eventPlayer(ev)), h("td", {}, ev.tag || ""), h("td", {}, eventDetail(ev)))));
+    info.textContent = `${fmtNum(r.total)} evento(s)` + (r.truncated ? `; mostrando os ${fmtNum(r.events.length)} mais recentes. Refine os filtros.` : ".");
   }
   [days, type].forEach((el) => el.addEventListener("change", load));
-  q.addEventListener("input", () => { clearTimeout(timer); timer = setTimeout(load, 300); });
+  q.addEventListener("input", load);
 
   root.replaceChildren(
     h("div", { class: "toolbar" }, days, type, q),
@@ -230,13 +303,13 @@ async function renderEventos(root) {
     h("div", { class: "table-wrap" }, h("table", {},
       h("thead", {}, h("tr", {}, ["Quando", "Tipo", "Jogador", "Tag", "Detalhe"].map((t) => h("th", {}, t)))), tbody)),
   );
-  await load();
+  load();
 }
 
 // ---------- Relatórios ----------
 
-async function renderRelatorios(root) {
-  const list = await api("/api/reports");
+function renderRelatorios(root) {
+  const list = store.reports();
   if (!list.daily.length && !list.weekly.length) {
     root.replaceChildren(h("p", { class: "empty" }, "Ainda não há relatórios. O primeiro é gerado no próximo horário diário."));
     return;
@@ -244,19 +317,15 @@ async function renderRelatorios(root) {
   const body = h("div", { class: "report-body" }, h("p", { class: "empty" }, "Escolha um relatório."));
   const buttons = [];
 
-  async function open(kind, name, btn) {
+  function open(kind, name, btn) {
     buttons.forEach((b) => b.removeAttribute("aria-current"));
     btn.setAttribute("aria-current", "true");
-    body.replaceChildren(h("p", { class: "empty" }, "Carregando…"));
-    try {
-      const md = await api(`/api/report?kind=${kind}&name=${encodeURIComponent(name)}`, { text: true });
-      body.innerHTML = renderMarkdown(md); // renderMarkdown escapa todo o conteudo
-      showError("");
-    } catch (e) { body.replaceChildren(); showError(e.message); }
+    const md = store.report(kind, name);
+    body.innerHTML = md == null ? "" : renderMarkdown(md); // renderMarkdown escapa todo o conteudo
   }
   const group = (title, kind, names) => [
     h("h3", {}, title),
-    ...(names.length ? names : []).map((n) => {
+    ...names.map((n) => {
       const b = h("button", { type: "button", onclick: () => open(kind, n, b) }, n);
       buttons.push(b);
       return b;
@@ -266,12 +335,21 @@ async function renderRelatorios(root) {
   root.replaceChildren(h("div", { class: "reports" },
     h("div", { class: "report-list" }, group("Semanais", "weekly", list.weekly), group("Diários", "daily", list.daily)),
     body));
-  const first = buttons[0];
-  if (first) first.click();
+  if (buttons[0]) buttons[0].click();
 }
 
 // ---------- início ----------
 
 document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
-api("/api/me").then((m) => { document.getElementById("who").textContent = m.email ? `Conectado como ${m.email}` : ""; }).catch(() => {});
-selectTab("resumo");
+
+(async function autoUnlock() {
+  let saved = "";
+  try { saved = localStorage.getItem(STORAGE_KEY) || ""; } catch { /* ignora */ }
+  if (!saved) return;
+  $("remember").checked = true;
+  try {
+    await unlock(saved, true);
+  } catch (ex) {
+    if (ex instanceof WrongPasswordError) remember(""); // senha mudou: esquece a antiga
+  }
+})();

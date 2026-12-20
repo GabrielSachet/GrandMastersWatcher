@@ -4,9 +4,6 @@
   "type": "module",
   "scripts": {
     "test": "node --test",
-    "deploy": "wrangler deploy"
-  },
-  "devDependencies": {
-    "wrangler": "^4"
+    "build": "node build/build-bundle.mjs --data ../data --out dist"
   }
 }

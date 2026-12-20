@@ -1,89 +1,86 @@
-# Painel do clube (site privado no Cloudflare)
+# Painel do clube (GitHub Pages + senha)
 
-Site com membros, eventos, relatórios e downloads. Roda num Cloudflare Worker, lê os dados do repositório **privado** do GitHub e só deixa entrar quem estiver na lista do Cloudflare Access.
+Site com membros, eventos, relatórios e downloads, hospedado de graça no GitHub Pages e protegido por senha.
+
+## Como funciona
+
+O Pages é público, então uma tela de senha comum não protegeria os dados. Em vez disso, os dados são **criptografados antes de publicar**:
 
 ```
-Navegador ──> Cloudflare Access (login por e-mail, lista de permitidos)
-                 └─> Worker ── confere de novo o token do Access
-                        └─> GitHub (repositório privado, token só de leitura)
+repositório privado de dados
+        │  (workflow lê com o token que você já tem)
+        ▼
+build-bundle.mjs ── junta estado, eventos, relatórios e planilha
+        │            └─ criptografa com a senha (AES-256 + PBKDF2, 600 mil iterações)
+        ▼
+GitHub Pages  ──►  data.enc.json (só embaralhado) + a página
+        │
+        ▼
+navegador: você digita a senha, os dados são abertos ali mesmo
 ```
 
-O token do GitHub fica só no Worker. Nada de dados fica no repositório público.
+Quem abrir o endereço sem a senha vê só a tela de login e um arquivo ilegível. A senha nunca sai do navegador.
 
-## Passo a passo
+## Configuração (uma vez)
 
-Os nomes dos menus do Cloudflare mudam de vez em quando. Se algum estiver diferente, procure o equivalente.
+### 1. Escolha a senha
 
-### 1. Token do GitHub só de leitura
+Ela é a única proteção do site, então importa:
+- mínimo de 12 caracteres (o gerador se recusa a publicar com menos);
+- o ideal é **4 palavras aleatórias** (`cavalo bateria grampo azul`) ou mais de 16 caracteres;
+- evite nomes, datas, o nome do clube ou algo que um amigo adivinhe.
 
-GitHub > Settings > Developer settings > Personal access tokens > **Fine-grained tokens** > Generate new token.
-- Nome: `site-leitura`.
-- Repository access: **Only select repositories** > só o repositório de dados (`brawl-club-data`).
-- Permissions > Repository permissions > **Contents: Read-only**. Nenhuma outra.
-- Copie o token. É um token **diferente** do que o coletor usa para escrever.
+O arquivo cifrado fica público, então alguém pode tentar adivinhar a senha no próprio computador, sem limite de tentativas. Uma senha longa e aleatória resolve isso. Uma senha curta não.
 
-### 2. Publicar o site
+### 2. Cadastre a senha como secret
 
-No painel do Cloudflare: **Workers & Pages > Create** e escolha importar um repositório do GitHub (Connect to Git).
-- Autorize o GitHub e escolha o repositório **público do código**.
-- Nome do projeto: `brawl-club-site` (precisa ser igual ao `name` em `site/wrangler.jsonc`).
-- **Root directory:** `site`
-- **Build command:** deixe vazio.
-- **Deploy command:** `npx wrangler deploy` (o padrão).
-- Salve e faça o deploy.
+No repositório **público**: Settings > Secrets and variables > Actions > New repository secret.
+- Nome: `SITE_PASSWORD`
+- Valor: a senha escolhida.
 
-Neste ponto o site já existe, mas **ninguém consegue ver dados** (o Worker recusa tudo enquanto o acesso não estiver configurado).
+Os secrets `DATA_REPO_TOKEN` e a variável `DATA_REPO` (se usar) são os mesmos do coletor. Não precisa criar token novo.
 
-### 3. Proteger com o Cloudflare Access
+### 3. Ative o GitHub Pages
 
-- Abra o Worker > **Settings > Domains & Routes**. Na linha do `workers.dev`, clique em **Enable Cloudflare Access** e depois em **Manage Cloudflare Access**.
-- Se for a primeira vez no Zero Trust, o Cloudflare pede um nome de equipe e um plano. Escolha o **Free** (até 50 usuários).
-- Na política do aplicativo: Action **Allow**; Include > **Emails** > coloque o e-mail de cada pessoa que pode entrar (inclusive o seu).
-- Em métodos de login, deixe **One-time PIN** (a pessoa recebe um código por e-mail).
-- Anote dois valores:
-  - **Application Audience (AUD) Tag**: na página do aplicativo no Access (aba Overview).
-  - **Team domain**: algo como `suaequipe.cloudflareaccess.com` (em Zero Trust > Settings).
+Settings > **Pages** > em "Build and deployment", Source: **GitHub Actions**.
 
-### 4. Configurar o Worker
+### 4. Publique
 
-Worker > **Settings > Variables and Secrets > Add**. Crie cada item com o tipo **Secret**:
+Aba **Actions** > **Publicar painel** > Run workflow. Em um ou dois minutos o endereço aparece no final da execução (job "deploy") e em Settings > Pages:
 
-| Nome | Valor |
+`https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`
+
+Depois disso, o painel é atualizado sozinho a cada 30 minutos aproximadamente. O botão **Atualizar** na tela baixa a versão mais recente sem precisar fechar.
+
+## Usando
+
+- **Entrar:** digite a senha. "Lembrar neste aparelho" guarda a senha no navegador, então use só em aparelho seu.
+- **Sair:** apaga a senha lembrada.
+- **Trocar a senha:** altere o secret `SITE_PASSWORD` e rode o workflow. Quem estiver com a antiga perde o acesso aos dados novos.
+
+## O que é público e o que não é
+
+| Público | Privado |
 |---|---|
-| `DATA_GITHUB_TOKEN` | o token do passo 1 |
-| `DATA_OWNER` | seu usuário do GitHub (o dono do repositório de dados) |
-| `TEAM_DOMAIN` | o team domain do passo 3 |
-| `POLICY_AUD` | o AUD tag do passo 3 |
-| `DATA_REPO` | só se o nome não for `brawl-club-data` |
-| `DATA_BRANCH` | só se a branch não for a padrão |
+| o código e a tela de login | nomes, tags, troféus, cargos |
+| que o site existe | eventos, relatórios, planilha |
+| o tamanho do arquivo cifrado e quando ele é atualizado | |
 
-Salve. O Cloudflare publica uma nova versão com os valores.
-
-### 5. Testar
-
-1. Abra `https://brawl-club-site.SEU-SUBDOMINIO.workers.dev`.
-2. Informe seu e-mail e digite o código recebido.
-3. O painel deve abrir com os dados do clube.
-4. **Teste de segurança:** abra o mesmo endereço numa janela anônima. Deve pedir login. Um e-mail que não está na lista não deve conseguir entrar.
+Limitações a conhecer:
+- Todos usam a **mesma senha**. Não dá para remover uma pessoa só, só trocar a senha para todos.
+- Quem souber a senha pode repassá-la ou salvar os dados que viu.
+- O site mostra os últimos 90 dias de eventos. O histórico completo continua no repositório privado.
 
 ## Problemas comuns
 
-| Mensagem | Causa |
+| Sintoma | Causa |
 |---|---|
-| "Autenticação não configurada" | faltam `TEAM_DOMAIN` e/ou `POLICY_AUD` |
-| "Acesso negado" depois de logar | `POLICY_AUD` ou `TEAM_DOMAIN` incorretos |
-| "Dados não configurados" | faltam `DATA_OWNER` e/ou `DATA_GITHUB_TOKEN` |
-| "O token do GitHub é inválido, venceu…" | token expirado, sem a permissão Contents: Read, ou repositório errado |
-| "Ainda não há dados coletados" | o coletor ainda não gravou `state.json` |
-| Aba Membros sem ganhos/status | o primeiro relatório diário ainda não rodou |
-
-## Segurança
-
-- O Worker valida a assinatura, o público (aud), o emissor e a validade do token do Access em toda chamada. Sem `TEAM_DOMAIN` e `POLICY_AUD` ele recusa tudo.
-- Só são lidos caminhos conhecidos (`state.json`, `events/`, `reports/`, `exports/membros.*`). Nomes vindos da URL são validados.
-- Conteúdo dos dados (nomes de jogadores) é sempre escapado na tela e a página usa política de segurança (CSP) restrita.
-- O endereço de pré-visualização do Cloudflare está desativado (`preview_urls: false`).
-- Para remover alguém, tire o e-mail da política do Access.
+| Workflow falha com "SITE_PASSWORD precisa ter pelo menos 12 caracteres" | secret ausente, vazio ou curto |
+| Página 404 | Pages não ativado, ou o primeiro deploy ainda não terminou |
+| "Os dados ainda não foram publicados" | o arquivo `data.enc.json` não existe: rode o workflow |
+| "Senha incorreta" com a senha certa | a senha foi trocada no secret, mas o site ainda não foi republicado |
+| Painel abre mas "Ainda não há dados coletados" | o coletor ainda não gravou `state.json` |
+| Falha no checkout dos dados | `DATA_REPO_TOKEN` vencido ou sem acesso ao repositório de dados |
 
 ## Testes
 

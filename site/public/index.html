@@ -4,34 +4,54 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="referrer" content="no-referrer">
   <title>Painel do clube</title>
   <link rel="icon" href="data:,">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="./style.css">
 </head>
 <body>
-  <header class="top">
-    <div>
-      <h1 id="club-name">Painel do clube</h1>
-      <p class="muted" id="club-sub">Carregando…</p>
-    </div>
-    <p class="muted who" id="who"></p>
-  </header>
+  <section id="lock" class="lock">
+    <form id="lock-form" class="lock-card">
+      <h1>Painel do clube</h1>
+      <p class="muted">Digite a senha para ver os dados.</p>
+      <label class="sr-only" for="pw">Senha</label>
+      <input id="pw" type="password" autocomplete="current-password" required autofocus>
+      <label class="check"><input type="checkbox" id="remember"> Lembrar neste aparelho</label>
+      <button class="btn" id="lock-btn" type="submit">Entrar</button>
+      <p class="error" id="lock-error" hidden></p>
+    </form>
+  </section>
 
-  <nav class="tabs" role="tablist" aria-label="Seções">
-    <button role="tab" data-tab="resumo" aria-selected="true">Resumo</button>
-    <button role="tab" data-tab="membros" aria-selected="false">Membros</button>
-    <button role="tab" data-tab="eventos" aria-selected="false">Eventos</button>
-    <button role="tab" data-tab="relatorios" aria-selected="false">Relatórios</button>
-  </nav>
+  <div id="app" hidden>
+    <header class="top">
+      <div>
+        <h1 id="club-name">Painel do clube</h1>
+        <p class="muted" id="club-sub"></p>
+      </div>
+      <div class="top-right">
+        <p class="muted" id="updated"></p>
+        <button class="btn secondary" id="refresh" type="button">Atualizar</button>
+        <button class="btn secondary" id="logout" type="button">Sair</button>
+      </div>
+    </header>
 
-  <main>
-    <div id="error" class="error" hidden></div>
-    <section id="tab-resumo" role="tabpanel"></section>
-    <section id="tab-membros" role="tabpanel" hidden></section>
-    <section id="tab-eventos" role="tabpanel" hidden></section>
-    <section id="tab-relatorios" role="tabpanel" hidden></section>
-  </main>
+    <nav class="tabs" role="tablist" aria-label="Seções">
+      <button role="tab" data-tab="resumo" aria-selected="true">Resumo</button>
+      <button role="tab" data-tab="membros" aria-selected="false">Membros</button>
+      <button role="tab" data-tab="eventos" aria-selected="false">Eventos</button>
+      <button role="tab" data-tab="relatorios" aria-selected="false">Relatórios</button>
+    </nav>
 
-  <script type="module" src="/app.js"></script>
+    <main>
+      <div id="error" class="error" hidden></div>
+      <section id="tab-resumo" role="tabpanel"></section>
+      <section id="tab-membros" role="tabpanel" hidden></section>
+      <section id="tab-eventos" role="tabpanel" hidden></section>
+      <section id="tab-relatorios" role="tabpanel" hidden></section>
+    </main>
+  </div>
+
+  <script type="module" src="./app.js"></script>
 </body>
 </html>

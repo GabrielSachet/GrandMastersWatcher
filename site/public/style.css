@@ -15,7 +15,8 @@ h1 { margin: 0; font-size: 22px; }
 h2 { font-size: 18px; margin: 24px 0 8px; }
 h3 { font-size: 16px; margin: 20px 0 6px; }
 .muted { color: var(--muted); margin: 2px 0; font-size: 13px; }
-.who { text-align: right; }
+.top-right { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: flex-end; }
+.top-right .muted { margin-right: 4px; }
 
 .tabs { display: flex; gap: 4px; padding: 0 24px; border-bottom: 1px solid var(--line); overflow-x: auto; }
 .tabs button { background: none; border: 0; border-bottom: 3px solid transparent; padding: 10px 14px; color: var(--muted); font: inherit; cursor: pointer; white-space: nowrap; }
@@ -66,3 +67,13 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
   .report-list { max-height: 220px; }
   main, .top, .tabs { padding-left: 14px; padding-right: 14px; }
 }
+
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.lock { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 24px; }
+.lock-card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 24px; width: 100%; max-width: 340px; display: flex; flex-direction: column; gap: 12px; }
+.lock-card h1 { font-size: 20px; }
+.lock-card input[type="password"] { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 9px 10px; font: inherit; width: 100%; }
+.lock-card .error { margin: 0; }
+.check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
+.btn:disabled { opacity: .6; cursor: wait; }
+[hidden] { display: none !important; }
