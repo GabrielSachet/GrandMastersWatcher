@@ -1,0 +1,45 @@
+name: Gerar planilha e relatorios
+
+on:
+  schedule:
+    # Todo dia as 09:10 UTC (06:10 em Brasilia).
+    - cron: "10 9 * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: reports
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reports:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+
+      - name: Baixar o repositorio privado de dados em ./data
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.DATA_REPO || 'brawl-club-data' }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Instalar dependencia da planilha
+        run: pip install openpyxl
+
+      - name: Gerar planilha e relatorios
+        env:
+          REPORT_TZ: ${{ vars.REPORT_TZ }}
+          INACTIVE_DAYS: ${{ vars.INACTIVE_DAYS }}
+        run: python reports.py
+
+      - name: Enviar para o repositorio de dados
+        run: bash scripts/commit_data.sh
