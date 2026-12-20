@@ -20,6 +20,8 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 for i in 1 2 3; do
   if git pull -q --rebase --autostash origin "$BRANCH" && git push -q origin "HEAD:$BRANCH"; then
     echo "Dados enviados."
+    # Sinaliza para quem chamou que houve envio novo (usado para disparar a publicacao do painel).
+    if [ -n "${PUSH_MARKER:-}" ]; then : > "$PUSH_MARKER"; fi
     exit 0
   fi
   sleep 5

@@ -50,7 +50,7 @@ Aba **Actions** > **Publicar painel** > Run workflow. Em um ou dois minutos o en
 
 `https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`
 
-Depois disso, o painel é atualizado sozinho a cada 30 minutos aproximadamente. O botão **Atualizar** na tela baixa a versão mais recente sem precisar fechar.
+Depois disso, o painel é republicado logo depois de cada envio de dados (em geral 3 a 8 min após a mudança), com uma publicação de reserva a cada 30 min. O botão **Atualizar** na tela baixa a versão mais recente sem precisar fechar.
 
 ## Usando
 

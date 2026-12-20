@@ -42,7 +42,7 @@ Cada pessoa que sai do clube **depois do início da coleta** ganha uma linha em 
 |---|---|---|
 | `collect.yml` | de hora em hora (consulta a cada 60 s por ~55 min) | coleta e grava eventos |
 | `reports.yml` | todo dia às 06:10 (Brasília) | gera planilha e relatórios |
-| `publish-site.yml` | a cada 30 minutos | publica o painel (dados criptografados) no GitHub Pages |
+| `publish-site.yml` | pedido pela coleta após cada envio de dados (no máximo a cada 5 min) e, de reserva, a cada 30 min | publica o painel (dados criptografados) no GitHub Pages |
 
 Os dois também podem ser executados manualmente em Actions > nome do workflow > Run workflow.
 
@@ -64,6 +64,9 @@ Os dois também podem ser executados manualmente em Actions > nome do workflow >
 **4. Teste**
 - Actions > "Coletar dados do clube" > Run workflow.
 - Depois de ao menos uma coleta: Actions > "Gerar planilha e relatorios" > Run workflow. Confira `exports/` e `reports/` no repositório privado. O workflow `collect.yml` passou a usar `--profiles` para guardar os perfis.
+
+## Velocidade de atualização
+Durante a coleta, `scripts/commit_loop.sh` envia os dados novos ao repositório privado a cada 2 min (`COMMIT_INTERVAL`). Quando há envio, ele pede a publicação do painel, no máximo uma vez a cada 5 min (`PUBLISH_MIN_GAP`); um pedido bloqueado pelo intervalo fica pendente e sai depois. O envio final da rodada também pede a publicação. Para isso o workflow de coleta tem a permissão `actions: write`. O resultado típico é o painel mostrar uma mudança em 3 a 8 min. Relatórios, ganhos e status de inatividade continuam sendo recalculados uma vez por dia.
 
 ## Pontos de atenção
 
