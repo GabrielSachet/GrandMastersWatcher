@@ -1,0 +1,58 @@
+name: Publicar painel
+
+on:
+  schedule:
+    # A cada 30 minutos (minutos 20 e 50 evitam o horario de pico do GitHub).
+    - cron: "20,50 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Baixar o codigo
+        uses: actions/checkout@v4
+
+      - name: Baixar o repositorio privado de dados em ./data
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ github.repository_owner }}/${{ vars.DATA_REPO || 'brawl-club-data' }}
+          token: ${{ secrets.DATA_REPO_TOKEN }}
+          path: data
+          persist-credentials: false   # este job so le; nao deixa o token no disco
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Gerar o site com os dados criptografados
+        env:
+          SITE_PASSWORD: ${{ secrets.SITE_PASSWORD }}
+        run: node site/build/build-bundle.mjs --data data --out site/dist
+
+      - name: Preparar o pacote do Pages
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site/dist
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publicar no GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v4
