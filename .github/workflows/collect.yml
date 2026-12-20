@@ -2,13 +2,17 @@ name: Coletar dados do clube
 
 on:
   schedule:
+    # Inicia uma rodada por hora (minuto 7 evita o horario de pico do GitHub).
     - cron: "7 * * * *"
   workflow_dispatch: {}
 
+# Uma rodada por vez; a seguinte espera a atual terminar.
 concurrency:
   group: collect-club
   cancel-in-progress: false
 
+# Este repositorio (publico) so le o proprio codigo.
+# A escrita dos dados e feita no repositorio PRIVADO via DATA_REPO_TOKEN.
 permissions:
   contents: read
 
@@ -33,10 +37,11 @@ jobs:
           BS_CLUB_TAG: ${{ secrets.BS_CLUB_TAG }}
           BS_API_BASE: ${{ vars.BS_API_BASE }}
         run: |
+          # Commit parcial a cada 10 min, para nao perder dados se a rodada cair.
           ( while true; do sleep 600; bash scripts/commit_data.sh || true; done ) &
           COMMITTER=$!
           STATUS=0
-          python3 collector.py --duration 3300 --interval 60 || STATUS=$?
+          python3 collector.py --duration 3300 --interval 60 --profiles || STATUS=$?
           kill "$COMMITTER" 2>/dev/null || true
           exit "$STATUS"
 
