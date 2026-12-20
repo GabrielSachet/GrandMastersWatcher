@@ -13,8 +13,10 @@ concurrency:
 
 # Este repositorio (publico) so le o proprio codigo.
 # A escrita dos dados e feita no repositorio PRIVADO via DATA_REPO_TOKEN.
+# actions: write permite pedir a publicacao do painel (workflow publish-site.yml).
 permissions:
   contents: read
+  actions: write
 
 jobs:
   collect:
@@ -36,15 +38,26 @@ jobs:
           BS_API_TOKEN: ${{ secrets.BS_API_TOKEN }}
           BS_CLUB_TAG: ${{ secrets.BS_CLUB_TAG }}
           BS_API_BASE: ${{ vars.BS_API_BASE }}
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          COMMIT_INTERVAL: "120"
+          PUBLISH_MIN_GAP: "300"
         run: |
-          # Commit parcial a cada 10 min, para nao perder dados se a rodada cair.
-          ( while true; do sleep 600; bash scripts/commit_data.sh || true; done ) &
+          # Envia os dados a cada 2 min e, se houve mudanca, pede a publicacao do painel.
+          bash scripts/commit_loop.sh &
           COMMITTER=$!
           STATUS=0
           python3 collector.py --duration 3300 --interval 60 --profiles || STATUS=$?
           kill "$COMMITTER" 2>/dev/null || true
           exit "$STATUS"
 
-      - name: Commit final no repositorio de dados
+      - name: Commit final no repositorio de dados e publicacao do painel
         if: always()
-        run: bash scripts/commit_data.sh
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PUSH_MARKER: ${{ runner.temp }}/pushed
+        run: |
+          rm -f "$PUSH_MARKER"
+          bash scripts/commit_data.sh
+          if [ -e "$PUSH_MARKER" ]; then gh workflow run publish-site.yml || echo "Aviso: nao foi possivel pedir a publicacao do painel."; fi
