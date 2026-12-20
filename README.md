@@ -1,57 +1,74 @@
 # Brawl Club Tracker (modelo híbrido)
 
-Consulta o clube na API oficial do Brawl Stars a cada 60 s, compara com o estado anterior e registra só o que mudou.
+Consulta o clube na API oficial do Brawl Stars a cada 60 s, registra só o que mudou e gera planilha e relatórios.
 
-- **Este repositório (público):** só o código e o workflow. O Actions é gratuito e ilimitado.
-- **Repositório de dados (privado):** recebe `state.json` e os eventos. Ninguém vê nomes, tags ou troféus.
+- **Este repositório (público):** só o código e os workflows. O Actions é gratuito e ilimitado.
+- **Repositório de dados (privado):** recebe todos os dados, a planilha e os relatórios. Ninguém vê nomes, tags ou troféus.
 
 ## O que é salvo (no repositório privado)
 
-- `state.json`: foto mais recente do clube (membros com nome, cargo e troféus).
-- `events/AAAA-MM.jsonl`: uma linha JSON por evento, com data/hora UTC.
+| Caminho | Conteúdo |
+|---|---|
+| `state.json` | foto mais recente do clube |
+| `events/AAAA-MM.jsonl` | um evento por linha: entradas, saídas, cargo, nome, troféus (com delta), dados do clube |
+| `exports/membros.xlsx` | abas **Membros**, **Ex-membros** e **Eventos** |
+| `exports/membros.csv` | tabela de membros atuais |
+| `reports/daily/AAAA-MM-DD.md` | relatório das últimas 24 h |
+| `reports/weekly/AAAA-Www.md` | relatório dos últimos 7 dias (gerado às segundas) |
 
-Tipos de evento: `baseline`, `member_joined`, `member_left`, `role_changed`, `name_changed`, `trophies_changed` (com `delta`) e `club_changed`. Se nada mudou, nada é gravado.
+### Colunas da planilha (aba Membros)
+Tag, Nome, Cargo, Troféus, Ganho 24h/7d/30d, Última mudança de troféus, Dias sem mudança, Status (Ativo / Inativo / Sem dados suficientes), Entrada registrada, Mudanças de cargo.
+
+### Como as métricas funcionam
+- **Atividade = mudança de troféus.** Modos que não alteram troféus (ranqueada, amistosos) não contam.
+- **Inativo:** sem mudança de troféus há `INACTIVE_DAYS` dias (padrão 3). Só é avaliado depois que a coleta tem esse tempo de histórico.
+- **Reset de temporada:** quando a maioria dos membros perde troféus na mesma consulta, as quedas são ignoradas nos ganhos e perdas e o relatório avisa.
+- **Entrada registrada:** só aparece para quem entrou depois do início da coleta. Quem já estava no clube fica em branco.
+
+## Workflows
+
+| Arquivo | Quando roda | O que faz |
+|---|---|---|
+| `collect.yml` | de hora em hora (consulta a cada 60 s por ~55 min) | coleta e grava eventos |
+| `reports.yml` | todo dia às 06:10 (Brasília) | gera planilha e relatórios |
+
+Os dois também podem ser executados manualmente em Actions > nome do workflow > Run workflow.
 
 ## Configuração (uma vez)
 
 **1. Repositório privado de dados**
-- Crie um repositório **privado** chamado `brawl-club-data` (ou outro nome), marcando "Add a README file". Ele precisa ter ao menos um commit.
+- Crie um repositório **privado** chamado `brawl-club-data` (ou outro nome), marcando "Add a README file".
 
 **2. Token de acesso aos dados**
 - GitHub > Settings > Developer settings > Personal access tokens > **Fine-grained tokens** > Generate new token.
-- Repository access: **Only select repositories** > escolha só o repositório de dados.
+- Repository access: **Only select repositories** > só o repositório de dados.
 - Permissions > Repository permissions > **Contents: Read and write**.
-- Copie o token (aparece uma vez só).
 
 **3. Repositório público de código**
-- Envie estes arquivos para um repositório **público**.
 - Settings > Secrets and variables > Actions:
-  - Secrets: `BS_API_TOKEN` (chave da Supercell), `BS_CLUB_TAG` (tag do clube), `DATA_REPO_TOKEN` (token do passo 2).
-  - Variables (opcionais): `DATA_REPO` (nome do repositório de dados, se não for `brawl-club-data`) e `BS_API_BASE` (URL do proxy, veja abaixo).
+  - Secrets: `BS_API_TOKEN`, `BS_CLUB_TAG`, `DATA_REPO_TOKEN`.
+  - Variables (opcionais): `DATA_REPO` (só o nome do repositório de dados, se não for `brawl-club-data`), `BS_API_BASE` (`https://bsproxy.royaleapi.dev/v1` se usar o proxy), `REPORT_TZ` (padrão `America/Sao_Paulo`), `INACTIVE_DAYS` (padrão `3`).
 
 **4. Teste**
-- Aba Actions > "Coletar dados do clube" > Run workflow.
-- Depois de alguns minutos, confira se `state.json` apareceu no repositório privado.
-
-O repositório de dados precisa estar na mesma conta (ou organização) do repositório de código.
+- Actions > "Coletar dados do clube" > Run workflow.
+- Depois de ao menos uma coleta: Actions > "Gerar planilha e relatorios" > Run workflow. Confira `exports/` e `reports/` no repositório privado.
 
 ## Pontos de atenção
 
-**IP da chave.** A chave da Supercell só funciona no IP cadastrado, e os servidores do GitHub mudam de IP. Opções:
-- proxy da comunidade (a RoyaleAPI mantém um para Brawl Stars): crie a chave com o IP do proxy e defina `BS_API_BASE` com a URL dele. Confira URL e IP na documentação do proxy;
-- rodar o script num PC/servidor com IP fixo.
+**IP da chave.** A chave da Supercell só funciona no IP cadastrado. Com o proxy da RoyaleAPI, crie a chave com o IP `45.79.218.79` e use `BS_API_BASE=https://bsproxy.royaleapi.dev/v1`. O proxy vê sua chave e não é um serviço oficial.
 
-**Frequência.** O agendador do GitHub aceita no mínimo 5 minutos entre disparos e atrasa em horários de pico. Por isso o workflow dispara a cada hora e o script consulta a cada 60 s por ~55 min dentro da rodada. Pode haver pequenos intervalos entre rodadas; as mudanças desse período entram na consulta seguinte, e os deltas de troféus são somados.
+**Frequência.** O agendador do GitHub atrasa e pode deixar pequenos intervalos entre rodadas. As mudanças do intervalo entram na consulta seguinte, e os deltas são somados.
 
-**O que fica público.** O log das execuções do Actions mostra apenas contagens ("23 membros, trophies_changed=2"), sem nomes. O workflow e o código também são públicos; as chaves ficam só nos Secrets.
+**O que fica público.** Só o código e os logs do Actions, que mostram contagens e nunca nomes.
 
 ## Rodar localmente
 
 ```bash
 export BS_API_TOKEN="sua_chave"
 export BS_CLUB_TAG="#XXXXXXX"
-python3 collector.py                      # uma consulta (grava em ./data)
-python3 collector.py --duration 600       # 10 min, 1 consulta por minuto
+python3 collector.py --duration 600       # coleta por 10 min, 1 consulta por minuto
+pip install openpyxl
+python3 reports.py --weekly               # gera planilha, relatório diário e semanal
 python3 -m unittest discover -s tests     # testes
 ```
-A pasta `data/` está no `.gitignore` do repositório de código, então nada vaza por engano.
+A pasta `data/` está no `.gitignore` do repositório de código.
