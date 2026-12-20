@@ -92,6 +92,11 @@ export function createStore(bundle, now = () => Date.now()) {
       return { total: out.length, truncated: out.length > limit, events: out.slice(0, limit) };
     },
 
+    exMembers() {
+      const list = Array.isArray(bundle.exMembers) ? bundle.exMembers.filter((x) => x && typeof x.tag === "string") : [];
+      return { available: Array.isArray(bundle.exMembers), items: list };
+    },
+
     reports() {
       const names = (m) => Object.keys(m || {}).sort().reverse();
       return { daily: names(reports.daily), weekly: names(reports.weekly) };
@@ -105,6 +110,9 @@ export function createStore(bundle, now = () => Date.now()) {
     download(name) {
       if (name === "membros.csv" && bundle.membersCsv) {
         return { type: "text/csv;charset=utf-8", bytes: new TextEncoder().encode(bundle.membersCsv) };
+      }
+      if (name === "ex-membros.csv" && bundle.exMembersCsv) {
+        return { type: "text/csv;charset=utf-8", bytes: new TextEncoder().encode(bundle.exMembersCsv) };
       }
       if (name === "membros.xlsx" && bundle.xlsxB64) {
         return { type: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", bytes: fromB64(bundle.xlsxB64) };

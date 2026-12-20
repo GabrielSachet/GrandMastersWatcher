@@ -7,6 +7,7 @@ Le (na pasta de dados):
 
 Escreve (na mesma pasta):
   exports/membros.xlsx  abas: Membros, Ex-membros, Eventos
+  exports/ex-membros.csv / .json   historico de quem saiu (com dados de perfil)
   exports/membros.csv   tabela de membros atuais
   reports/daily/AAAA-MM-DD.md       relatorio das ultimas 24 h
   reports/weekly/AAAA-Www.md        relatorio dos ultimos 7 dias (segundas, ou --weekly)
@@ -90,6 +91,19 @@ def load_events(data_dir: Path) -> list[dict]:
                 continue  # linha corrompida: ignora
     events.sort(key=lambda e: e["ts"])
     return events
+
+
+def load_profiles(data_dir: Path) -> dict[str, dict]:
+    """tag -> perfil salvo pelo coletor (profiles/*.json). Arquivos ruins sao ignorados."""
+    out: dict[str, dict] = {}
+    for p in sorted((data_dir / "profiles").glob("*.json")):
+        try:
+            prof = json.loads(p.read_text(encoding="utf-8"))
+        except ValueError:
+            continue
+        if isinstance(prof, dict) and isinstance(prof.get("snapshots"), list):
+            out["#" + p.stem] = prof
+    return out
 
 
 def detect_resets(events: list[dict], n_members: int, ratio: float = 0.5) -> set[str]:
@@ -321,7 +335,153 @@ def member_table(metrics: dict, tz: tzinfo) -> list[list]:
     return out
 
 
-def write_exports(data_dir: Path, state: dict, events: list[dict], metrics: dict, tz: tzinfo) -> None:
+# --------------------------------------------------------------------------
+# Ex-membros
+# --------------------------------------------------------------------------
+
+ROLE_RANK = {"member": 0, "senior": 1, "vicePresident": 2, "president": 3}
+EX_HEADERS = [
+    "Tag", "Nome (último)", "Outros nomes", "Último cargo", "Cargo mais alto", "Entrou em",
+    "Já estava antes da coleta", "Saiu em", "Dias no clube", "Passagens pelo clube",
+    "Última mudança de troféus", "Troféus ao sair", "Pico no clube", "Ganho no clube",
+    "Recorde (perfil)", "Nível (perfil)", "Vitórias 3v3 (perfil)", "Vitórias solo (perfil)",
+    "Vitórias dupla (perfil)", "Brawlers (perfil)", "Brawler principal (perfil)", "Clube atual (perfil)",
+    "Perfil atualizado em",
+]
+
+
+def iso_z(dt: datetime | None) -> str | None:
+    return dt.astimezone(timezone.utc).isoformat(timespec="seconds").replace("+00:00", "Z") if dt else None
+
+
+def latest_profile(profs: dict, tag: str) -> dict | None:
+    snaps = [s for s in (profs.get(tag) or {}).get("snapshots", []) if isinstance(s, dict) and "error" not in s]
+    return snaps[-1] if snaps else None
+
+
+def build_ex_members(state: dict, events: list[dict], profs: dict, now: datetime) -> list[dict]:
+    """Uma linha por jogador que saiu do clube (e nao voltou), mais recentes primeiro."""
+    current = set(state["members"])
+    resets = detect_resets(events, len(current))
+    first_ts = parse_ts(events[0]["ts"]) if events else None
+    by_tag: dict[str, list[dict]] = {}
+    for ev in events:
+        if ev.get("tag"):
+            by_tag.setdefault(ev["tag"], []).append(ev)
+
+    out = []
+    for tag, evs in by_tag.items():
+        if tag in current or not any(e["type"] == "member_left" for e in evs):
+            continue
+        in_club, start = False, None
+        intervals: list[tuple[datetime, datetime, bool]] = []
+        joins = 0
+        first_join = left_at = last_act = None
+        names: list[str] = []
+        roles: list[str] = []
+        cur_name = last_role = trophies_exit = None
+        peak = None
+        gain = 0
+
+        def see_name(n):
+            nonlocal cur_name
+            if n:
+                cur_name = n
+                if n not in names:
+                    names.append(n)
+
+        def see_trophies(v):
+            nonlocal peak
+            if isinstance(v, (int, float)) and (peak is None or v > peak):
+                peak = v
+
+        for ev in evs:
+            dt, t = parse_ts(ev["ts"]), ev["type"]
+            if t == "member_joined":
+                in_club, start, joins = True, dt, joins + 1
+                first_join = first_join or dt
+                see_name(ev.get("name"))
+                roles.append(ev.get("role"))
+                see_trophies(ev.get("trophies"))
+            elif t == "member_left":
+                if in_club:
+                    intervals.append((start, dt, False))
+                elif not intervals and joins == 0 and first_ts:
+                    intervals.append((first_ts, dt, True))  # ja estava no clube quando a coleta comecou
+                in_club, left_at = False, dt
+                see_name(ev.get("name"))
+                last_role, trophies_exit = ev.get("role"), ev.get("trophies")
+                roles.append(last_role)
+                see_trophies(trophies_exit)
+            elif t == "trophies_changed":
+                see_name(ev.get("name"))
+                see_trophies(ev.get("old"))
+                see_trophies(ev.get("new"))
+                if ev["ts"] not in resets:
+                    gain += ev.get("delta") or 0
+                    last_act = dt
+            elif t == "role_changed":
+                see_name(ev.get("name"))
+                roles += [ev.get("old"), ev.get("new")]
+            elif t == "name_changed":
+                see_name(ev.get("old"))
+                see_name(ev.get("new"))
+
+        days = sum((e - s).total_seconds() for s, e, _ in intervals) / 86400
+        partial = any(p for _, _, p in intervals)
+        known_roles = [r for r in roles if r in ROLE_RANK]
+        prof = latest_profile(profs, tag)
+        out.append({
+            "tag": tag,
+            "name": cur_name,
+            "names": names,
+            "last_role": last_role,
+            "highest_role": max(known_roles, key=ROLE_RANK.get) if known_roles else last_role,
+            "first_joined_at": iso_z(first_join),
+            "was_member_before_collection": partial or (joins == 0),
+            "left_at": iso_z(left_at),
+            "days_in_club": round(days, 1),
+            "times_joined": joins + (1 if (partial or joins == 0) else 0),
+            "last_activity": iso_z(last_act),
+            "trophies_at_exit": trophies_exit,
+            "peak_in_club": peak,
+            "gain_in_club": gain,
+            "profile": prof,
+        })
+    out.sort(key=lambda r: r["left_at"] or "", reverse=True)
+    return out
+
+
+def ex_member_rows(ex: list[dict], tz: tzinfo) -> list[list]:
+    def local(iso):
+        return fmt_local(parse_ts(iso), tz) if iso else ""
+
+    rows = []
+    for r in ex:
+        p = r["profile"] or {}
+        club = p.get("club")
+        if not r["profile"]:
+            club_txt = ""
+        elif club:
+            club_txt = f"{club.get('name')} ({club.get('tag')})"
+        else:
+            club_txt = "Sem clube"
+        top = p.get("topBrawler") or {}
+        rows.append([
+            r["tag"], r["name"], " / ".join(n for n in r["names"] if n != r["name"]),
+            role_pt(r["last_role"]), role_pt(r["highest_role"]), local(r["first_joined_at"]),
+            "Sim" if r["was_member_before_collection"] else "Não", local(r["left_at"]),
+            r["days_in_club"], r["times_joined"], local(r["last_activity"]), r["trophies_at_exit"],
+            r["peak_in_club"], r["gain_in_club"], p.get("highestTrophies"), p.get("expLevel"),
+            p.get("victories3v3"), p.get("soloVictories"), p.get("duoVictories"), p.get("brawlers"),
+            f"{top.get('name')} ({top.get('trophies')})" if top.get("name") else "", club_txt,
+            local(p.get("ts")),
+        ])
+    return rows
+
+
+def write_exports(data_dir: Path, state: dict, events: list[dict], metrics: dict, tz: tzinfo,
+                  ex_members: list[dict] | None = None) -> None:
     from openpyxl import Workbook
     from openpyxl.styles import Alignment, Font, PatternFill
     from openpyxl.utils import get_column_letter
@@ -342,10 +502,18 @@ def write_exports(data_dir: Path, state: dict, events: list[dict], metrics: dict
     for r in rows:
         ws.append(r)
 
+    ex_members = ex_members or []
+    ex_rows = ex_member_rows(ex_members, tz)
+    with (out_dir / "ex-membros.csv").open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(EX_HEADERS)
+        w.writerows(ex_rows)
+    (out_dir / "ex-membros.json").write_text(json.dumps(ex_members, ensure_ascii=False, indent=1) + "\n", encoding="utf-8")
+
     ws2 = wb.create_sheet("Ex-membros")
-    ws2.append(["Tag", "Nome", "Último cargo", "Últimos troféus", "Saiu em"])
-    for r in metrics["left"]:
-        ws2.append([r["tag"], r["name"], role_pt(r["role"]), r["trophies"], fmt_local(r["left_at"], tz)])
+    ws2.append(EX_HEADERS)
+    for r in ex_rows:
+        ws2.append(r)
 
     ws3 = wb.create_sheet("Eventos")
     ws3.append(["Data/hora", "Tipo", "Jogador", "Tag", "Detalhe"])
@@ -386,7 +554,8 @@ def run(data_dir: Path, now: datetime, tz_name: str, inactive_days: int, weekly:
     tz = get_tz(tz_name)
 
     metrics = compute(state, events, now, inactive_days)
-    write_exports(data_dir, state, events, metrics, tz)
+    ex_members = build_ex_members(state, events, load_profiles(data_dir), now)
+    write_exports(data_dir, state, events, metrics, tz, ex_members)
 
     daily = build_report("daily", state, events, now, tz, tz_name, inactive_days)
     p = data_dir / "reports" / "daily" / f"{now.astimezone(tz):%Y-%m-%d}.md"
@@ -404,7 +573,7 @@ def run(data_dir: Path, now: datetime, tz_name: str, inactive_days: int, weekly:
         p.write_text(wk, encoding="utf-8")
         made.append("relatorio semanal")
 
-    log(f"ok: {len(state['members'])} membros, {len(events)} eventos; gerado: {', '.join(made)}")
+    log(f"ok: {len(state['members'])} membros, {len(ex_members)} ex-membros, {len(events)} eventos; gerado: {', '.join(made)}")
     return 0
 
 

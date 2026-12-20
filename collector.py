@@ -261,6 +261,8 @@ def main(argv: list[str] | None = None) -> int:
                    help="segundos consultando em loop (0 = uma consulta so)")
     p.add_argument("--interval", type=float, default=60, help="segundos entre consultas (padrao 60)")
     p.add_argument("--data-dir", default=os.environ.get("BS_DATA_DIR") or "data")
+    p.add_argument("--profiles", action="store_true",
+                   help="ao final, atualiza os perfis dos jogadores (membros e ex-membros)")
     args = p.parse_args(argv)
 
     token = (os.environ.get("BS_API_TOKEN") or "").strip()
@@ -271,10 +273,18 @@ def main(argv: list[str] | None = None) -> int:
         return 2
 
     try:
-        return run(base, token, normalize_tag(tag_raw), Path(args.data_dir), args.duration, args.interval)
+        rc = run(base, token, normalize_tag(tag_raw), Path(args.data_dir), args.duration, args.interval)
     except KeyboardInterrupt:
         log("interrompido")
         return 0
+
+    if args.profiles and rc != 2:
+        try:
+            import profiles  # import tardio: profiles.py importa este modulo
+            profiles.sync_profiles(base, token, Path(args.data_dir))
+        except Exception as e:  # perfis sao um extra: nunca derrubam a coleta
+            log(f"perfis: falhou ({type(e).__name__})")
+    return rc
 
 
 if __name__ == "__main__":

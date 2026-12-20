@@ -13,11 +13,22 @@ Consulta o clube na API oficial do Brawl Stars a cada 60 s, registra só o que m
 | `events/AAAA-MM.jsonl` | um evento por linha: entradas, saídas, cargo, nome, troféus (com delta), dados do clube |
 | `exports/membros.xlsx` | abas **Membros**, **Ex-membros** e **Eventos** |
 | `exports/membros.csv` | tabela de membros atuais |
+| `exports/ex-membros.csv` / `.json` | histórico de quem saiu do clube (23 colunas, veja abaixo) |
+| `profiles/<TAG>.json` | fotos do perfil de cada jogador (recorde, nível, vitórias, brawlers, clube atual) |
 | `reports/daily/AAAA-MM-DD.md` | relatório das últimas 24 h |
 | `reports/weekly/AAAA-Www.md` | relatório dos últimos 7 dias (gerado às segundas) |
 
 ### Colunas da planilha (aba Membros)
 Tag, Nome, Cargo, Troféus, Ganho 24h/7d/30d, Última mudança de troféus, Dias sem mudança, Status (Ativo / Inativo / Sem dados suficientes), Entrada registrada, Mudanças de cargo.
+
+### Ex-membros
+Cada pessoa que sai do clube **depois do início da coleta** ganha uma linha em `exports/ex-membros.csv`, na aba **Ex-membros** da planilha e na aba de mesmo nome do painel: nomes usados, cargo (último e mais alto), quando entrou e saiu, dias no clube, quantas vezes passou pelo clube, troféus ao sair, pico e ganho no clube, última atividade e dados do perfil (recorde, nível, vitórias 3v3/solo/dupla, brawlers, brawler principal, clube atual).
+
+- Quem saiu e voltou não é ex-membro (volta a ser membro, e as passagens contam em "Passagens").
+- Quem já estava no clube antes da coleta aparece com "Já estava antes da coleta = Sim" e os dias no clube são um **mínimo** (no painel, "≥").
+- Quem saiu **antes** da coleta começar não é conhecido (a API não guarda esse histórico).
+- Os dados de perfil vêm de fotos tiradas pelo coletor (`--profiles`): na primeira vez que vê o membro, logo depois que ele sai (para registrar o clube novo) e a cada 7 dias para membros atuais. Cada rodada faz no máximo 40 consultas de perfil; na primeira rodada o coletor faz cerca de uma por membro. Se o jogador não for encontrado, a foto guarda só o erro e é ignorada nas planilhas.
+- Cada arquivo de perfil guarda no máximo 40 fotos (a primeira e as mais recentes).
 
 ### Como as métricas funcionam
 - **Atividade = mudança de troféus.** Modos que não alteram troféus (ranqueada, amistosos) não contam.
@@ -52,7 +63,7 @@ Os dois também podem ser executados manualmente em Actions > nome do workflow >
 
 **4. Teste**
 - Actions > "Coletar dados do clube" > Run workflow.
-- Depois de ao menos uma coleta: Actions > "Gerar planilha e relatorios" > Run workflow. Confira `exports/` e `reports/` no repositório privado.
+- Depois de ao menos uma coleta: Actions > "Gerar planilha e relatorios" > Run workflow. Confira `exports/` e `reports/` no repositório privado. O workflow `collect.yml` passou a usar `--profiles` para guardar os perfis.
 
 ## Pontos de atenção
 

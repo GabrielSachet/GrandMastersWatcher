@@ -16,7 +16,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const publicDir = path.resolve(here, "..", "public");
 const NOW = Date.parse("2026-12-21T09:10:00Z");
 const PASS = "senha longa e unica 2026";
-const SECRET_NAMES = ["Zé Fogo", "Ana Secreta", "Beto Escondido"];
+const SECRET_NAMES = ["Zé Fogo", "Ana Secreta", "Beto Escondido", "Xavier Saiu"];
 
 async function makeData() {
   const d = await fs.mkdtemp(path.join(os.tmpdir(), "bsdata-"));
@@ -30,6 +30,11 @@ async function makeData() {
   }));
   await fs.writeFile(path.join(d, "exports", "membros.csv"), "Tag,Nome\n#A,Ana Secreta\n");
   await fs.writeFile(path.join(d, "exports", "membros.xlsx"), Buffer.from([0x50, 0x4b, 3, 4, 0, 255, 200]));
+  await fs.writeFile(path.join(d, "exports", "ex-membros.csv"), "Tag,Nome (último)\n#X,Xavier Saiu\n");
+  await fs.writeFile(path.join(d, "exports", "ex-membros.json"), JSON.stringify([
+    { tag: "#X", name: "Xavier Saiu", last_role: "member", left_at: "2026-12-18T10:00:00Z", days_in_club: 3.5, times_joined: 1,
+      was_member_before_collection: false, trophies_at_exit: 700, profile: { highestTrophies: 9000, club: null } },
+  ]));
   await fs.writeFile(path.join(d, "events", "2026-08.jsonl"),
     JSON.stringify({ ts: "2026-08-01T10:00:00Z", type: "member_joined", tag: "#Z", name: "Zé Fogo", role: "member", trophies: 1 }) + "\n");
   await fs.writeFile(path.join(d, "events", "2026-12.jsonl"), [
@@ -83,8 +88,22 @@ test("buildSite: gera o site, os dados abrem com a senha e nada legivel vaza", a
   const store = createStore(bundle, () => NOW);
   assert.equal(store.members().club.name, "Clube Teste");
   assert.equal(store.report("daily", "2026-12-21"), "# Relatório de Beto Escondido\n");
+  assert.equal(r.exMembers, 1);
+  assert.equal(store.exMembers().items[0].name, "Xavier Saiu");
+  assert.match(new TextDecoder().decode(store.download("ex-membros.csv").bytes), /#X,Xavier Saiu/);
   assert.deepEqual([...store.download("membros.xlsx").bytes], [0x50, 0x4b, 3, 4, 0, 255, 200]);
   await assert.rejects(decryptJson(blob, "senha errada mas longa"), WrongPasswordError);
+});
+
+test("buildBundle: ex-membros ausentes ou corrompidos viram lista vazia", async () => {
+  const d = await makeData();
+  await fs.writeFile(path.join(d, "exports", "ex-membros.json"), "{nao e json");
+  assert.deepEqual((await buildBundle(d, NOW)).exMembers, []);
+  await fs.rm(path.join(d, "exports", "ex-membros.json"));
+  await fs.writeFile(path.join(d, "exports", "ex-membros.csv"), "x");
+  assert.deepEqual((await buildBundle(d, NOW)).exMembers, []);
+  await fs.writeFile(path.join(d, "exports", "ex-membros.json"), JSON.stringify({ nao: "lista" }));
+  assert.deepEqual((await buildBundle(d, NOW)).exMembers, []);
 });
 
 test("buildSite: recusa senha curta ou vazia sem criar nada", async () => {

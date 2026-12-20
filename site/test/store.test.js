@@ -95,3 +95,13 @@ test("download: so os dois arquivos conhecidos", () => {
   assert.equal(s.download("__proto__"), null);
   assert.equal(createStore({ ...bundle, xlsxB64: null }, () => NOW).download("membros.xlsx"), null);
 });
+
+test("exMembers: lista valida, ignora itens invalidos e baixa o CSV", () => {
+  const b = { ...bundle, exMembers: [{ tag: "#X", name: "Xis" }, null, { name: "sem tag" }, 5], exMembersCsv: "Tag\n#X\n" };
+  const s = createStore(b, () => NOW);
+  assert.deepEqual(s.exMembers(), { available: true, items: [{ tag: "#X", name: "Xis" }] });
+  assert.equal(new TextDecoder().decode(s.download("ex-membros.csv").bytes), "Tag\n#X\n");
+  // pacote antigo, sem o campo
+  assert.deepEqual(store().exMembers(), { available: false, items: [] });
+  assert.equal(store().download("ex-membros.csv"), null);
+});

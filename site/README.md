@@ -55,6 +55,7 @@ Depois disso, o painel é atualizado sozinho a cada 30 minutos aproximadamente. 
 ## Usando
 
 - **Entrar:** digite a senha. "Lembrar neste aparelho" guarda a senha no navegador, então use só em aparelho seu.
+- **Abas:** Resumo, Membros, Ex-membros (busca, ordenação e CSV), Eventos e Relatórios.
 - **Sair:** apaga a senha lembrada.
 - **Trocar a senha:** altere o secret `SITE_PASSWORD` e rode o workflow. Quem estiver com a antiga perde o acesso aos dados novos.
 

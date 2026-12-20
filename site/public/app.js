@@ -162,7 +162,7 @@ $("refresh").addEventListener("click", async () => {
 
 const loaded = {};
 let currentTab = "resumo";
-const tabs = { resumo: renderResumo, membros: renderMembros, eventos: renderEventos, relatorios: renderRelatorios };
+const tabs = { resumo: renderResumo, membros: renderMembros, exmembros: renderExMembros, eventos: renderEventos, relatorios: renderRelatorios };
 
 function selectTab(name) {
   currentTab = name;
@@ -271,6 +271,77 @@ function renderMembros(root) {
     ),
     h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, thead), tbody)),
     h("p", { class: "muted" }, "Troféus e cargos vêm da última coleta. Ganhos, inatividade e status são recalculados uma vez por dia. Atividade = mudança de troféus."),
+  );
+}
+
+// ---------- Ex-membros ----------
+
+function renderExMembros(root) {
+  const { items } = store.exMembers();
+  if (!items.length) {
+    root.replaceChildren(h("p", { class: "empty" }, "Nenhum ex-membro registrado ainda. Quem sair do clube depois do início da coleta aparece aqui."));
+    return;
+  }
+  const dash = (v) => (v == null || v === "" ? "" : v);
+  const cols = [
+    { key: "name", label: "Nome" },
+    { key: "tag", label: "Tag" },
+    { key: "last_role", label: "Último cargo", get: (x) => rolePt(x.last_role) },
+    { key: "left_at", label: "Saiu em", fmt: (v) => (v ? fmtTs(v) : "") },
+    { key: "days_in_club", label: "Dias no clube", num: true,
+      get: (x) => x.days_in_club,
+      fmt: (v, x) => (v == null ? "" : (x.was_member_before_collection ? "≥ " : "") + Number(v).toFixed(1).replace(".", ",")) },
+    { key: "times_joined", label: "Passagens", num: true, fmt: fmtNum },
+    { key: "trophies_at_exit", label: "Troféus ao sair", num: true, fmt: fmtNum },
+    { key: "peak_in_club", label: "Pico no clube", num: true, fmt: fmtNum },
+    { key: "gain_in_club", label: "Ganho no clube", num: true, signed: true },
+    { key: "last_activity", label: "Última atividade", fmt: (v) => (v ? fmtTs(v) : "") },
+    { key: "record", label: "Recorde (perfil)", num: true, get: (x) => x.profile?.highestTrophies ?? null, fmt: fmtNum },
+    { key: "level", label: "Nível", num: true, get: (x) => x.profile?.expLevel ?? null, fmt: fmtNum },
+    { key: "club", label: "Clube atual", get: (x) => (x.profile ? (x.profile.club ? x.profile.club.name || x.profile.club.tag : "Sem clube") : "") },
+  ];
+  let sortKey = "left_at", sortDir = -1, query = "";
+  const search = h("input", { type: "search", placeholder: "Buscar nome ou tag", "aria-label": "Buscar ex-membro" });
+  const tbody = h("tbody");
+  const thead = h("tr");
+  const value = (x, c) => (c.get ? c.get(x) : x[c.key]);
+
+  function draw() {
+    const q = query.toLowerCase();
+    let rows = items;
+    if (q) rows = rows.filter((x) => `${x.name} ${x.tag} ${(x.names || []).join(" ")}`.toLowerCase().includes(q));
+    const col = cols.find((c) => c.key === sortKey);
+    rows = [...rows].sort((a, b) => {
+      const va = value(a, col), vb = value(b, col);
+      if (va == null || va === "") return 1;
+      if (vb == null || vb === "") return -1;
+      return (typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), "pt-BR")) * sortDir;
+    });
+    tbody.replaceChildren(...rows.map((x) =>
+      h("tr", {}, cols.map((c) => {
+        const v = value(x, c);
+        if (c.signed) return signedCell(v);
+        return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v, x) : dash(v));
+      })),
+    ));
+    thead.replaceChildren(...cols.map((c) =>
+      h("th", {
+        class: "sortable" + (c.num ? " num" : ""),
+        "aria-sort": sortKey === c.key ? (sortDir > 0 ? "ascending" : "descending") : "none",
+        onclick: () => { sortDir = sortKey === c.key ? -sortDir : (c.num ? -1 : 1); sortKey = c.key; draw(); },
+      }, c.label + (sortKey === c.key ? (sortDir > 0 ? " ▲" : " ▼") : "")),
+    ));
+  }
+  search.addEventListener("input", () => { query = search.value.trim(); draw(); });
+  draw();
+
+  root.replaceChildren(
+    h("div", { class: "toolbar" },
+      search, h("span", { class: "spacer" }),
+      downloadButton("ex-membros.csv", "Baixar CSV", "secondary"),
+    ),
+    h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, thead), tbody)),
+    h("p", { class: "muted" }, "Só aparecem pessoas que saíram depois do início da coleta. “≥” indica que já estavam no clube antes e o tempo real é maior. Dados de perfil (recorde, nível, clube atual) vêm da última foto salva da conta; o CSV tem mais colunas."),
   );
 }
 

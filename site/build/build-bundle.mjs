@@ -26,6 +26,12 @@ export async function buildBundle(dataDir, now = Date.now()) {
   const stateBuf = await readIf(path.join(dataDir, "state.json"));
   const csvBuf = await readIf(path.join(dataDir, "exports", "membros.csv"));
   const xlsxBuf = await readIf(path.join(dataDir, "exports", "membros.xlsx"));
+  const exCsvBuf = await readIf(path.join(dataDir, "exports", "ex-membros.csv"));
+  const exJsonBuf = await readIf(path.join(dataDir, "exports", "ex-membros.json"));
+  let exMembers = [];
+  if (exJsonBuf) {
+    try { const j = JSON.parse(exJsonBuf.toString("utf8")); if (Array.isArray(j)) exMembers = j; } catch { /* arquivo corrompido: ignora */ }
+  }
 
   const cutoff = now - EVENT_DAYS * 86400000;
   const events = [];
@@ -51,6 +57,8 @@ export async function buildBundle(dataDir, now = Date.now()) {
     generatedAt: new Date(now).toISOString(),
     state: stateBuf ? JSON.parse(stateBuf.toString("utf8")) : null,
     membersCsv: csvBuf ? csvBuf.toString("utf8") : null,
+    exMembers,
+    exMembersCsv: exCsvBuf ? exCsvBuf.toString("utf8") : null,
     xlsxB64: xlsxBuf ? toB64(new Uint8Array(xlsxBuf)) : null,
     events,
     reports,
@@ -70,6 +78,7 @@ export async function buildSite({ dataDir, outDir, publicDir, password, now = Da
   return {
     members: bundle.state ? Object.keys(bundle.state.members || {}).length : 0,
     events: bundle.events.length,
+    exMembers: bundle.exMembers.length,
     daily: Object.keys(bundle.reports.daily).length,
     weekly: Object.keys(bundle.reports.weekly).length,
     bytes: Buffer.byteLength(json),
@@ -91,7 +100,7 @@ if (isMain) {
       publicDir: path.resolve(here, "..", "public"),
       password: process.env.SITE_PASSWORD || "",
     });
-    console.log(`ok: ${r.members} membros, ${r.events} eventos, ${r.daily} relatórios diários, ${r.weekly} semanais; pacote de ${(r.bytes / 1024).toFixed(0)} KB`);
+    console.log(`ok: ${r.members} membros, ${r.events} eventos, ${r.exMembers} ex-membros, ${r.daily} relatórios diários, ${r.weekly} semanais; pacote de ${(r.bytes / 1024).toFixed(0)} KB`);
   } catch (e) {
     console.error("erro:", e.message);
     process.exit(2);
