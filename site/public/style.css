@@ -144,3 +144,8 @@ button.link:hover { text-decoration: underline; }
 @media (max-width: 900px) { .person-charts { grid-template-columns: 1fr; } }
 .reason { max-width: 340px; white-space: normal; font-size: 13px; color: var(--muted); }
 .person-charts { grid-template-columns: minmax(0, 1fr); max-width: 760px; }
+
+.health { margin: 10px 0; padding: 8px 12px; border-radius: 8px; background: var(--card); border: 1px solid var(--line); font-size: 14px; }
+.health.warn { border-color: #d9a400; }
+.health.bad { border-color: var(--bad); }
+.health.bad .live { background: var(--bad); }

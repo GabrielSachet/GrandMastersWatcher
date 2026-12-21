@@ -1,6 +1,7 @@
 // Consultas sobre o pacote de dados ja descriptografado (tudo roda no navegador).
 import { fromB64 } from "./crypto.js";
 import { listPlayers, playerDetail } from "./players.js";
+import { summarizeHealth } from "./health.js";
 
 const EVENT_TYPES = new Set([
   "baseline", "member_joined", "member_left", "role_changed", "name_changed", "trophies_changed", "club_changed",
@@ -54,6 +55,9 @@ export function createStore(bundle, now = () => Date.now()) {
   const self = {
     generatedAt: bundle.generatedAt || null,
     hasData: Boolean(state),
+
+    /** Saude da coleta (ultimas rodadas do workflow) ou null se nao disponivel. */
+    health() { return summarizeHealth(bundle.health, now()); },
 
     /** Historico importado das planilhas manuais (ou null). */
     history() { return history; },

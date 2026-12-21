@@ -40,7 +40,12 @@ DEFAULT_BASE = "https://api.brawlstars.com/v1"
 CLUB_EVENT_FIELDS = ("name", "description", "type", "requiredTrophies", "badgeId")
 CLUB_SNAPSHOT_FIELDS = CLUB_EVENT_FIELDS + ("trophies",)
 
-MAX_CONSECUTIVE_ERRORS = 10
+# Falhas passageiras (manutencao da Supercell, proxy instavel, rede) NUNCA encerram a rodada:
+# o coletor segue tentando, com espera crescente, ate o fim do tempo. So chave/IP/clube
+# realmente errados (erros 401/403/404 varias vezes seguidas) sao tratados como fatais.
+AUTH_FATAL_AFTER = 5        # 401/403 seguidos (um 403 isolado do proxy e comum)
+NOT_FOUND_FATAL_AFTER = 3   # 404 seguidos (tag do clube errada)
+MAX_BACKOFF = 240.0         # espera extra maxima entre tentativas durante uma falha (s)
 
 
 class ApiError(Exception):
@@ -212,45 +217,57 @@ def log(msg: str) -> None:
 
 def run(base: str, token: str, tag: str, data_dir: Path, duration: float, interval: float,
         fetch=fetch_club, sleep=time.sleep, clock=time.monotonic) -> int:
+    """Retorna 0 (coletou), 1 (a rodada inteira falhou por motivo passageiro) ou 2 (configuracao errada)."""
     start = clock()
     deadline = start + duration
-    errors = 0
+    errors = auth_errors = not_found = successes = 0
 
     while True:
         tick = clock()
         extra_wait = 0.0
         try:
             n, events = poll_once(base, token, tag, data_dir, fetch)
-            errors = 0
+            errors = auth_errors = not_found = 0
+            successes += 1
             kinds = {}
             for ev in events:
                 kinds[ev["type"]] = kinds.get(ev["type"], 0) + 1
             resumo = ", ".join(f"{k}={v}" for k, v in sorted(kinds.items())) or "sem mudancas"
             log(f"ok: {n} membros, {resumo}")
         except ApiError as e:
-            if e.status in (401, 403):
-                log(f"ERRO FATAL {e}. Chave invalida ou IP nao autorizado para esta chave.")
-                return 2
-            if e.status == 404:
-                log(f"ERRO FATAL {e}. Clube nao encontrado: confira BS_CLUB_TAG.")
-                return 2
             errors += 1
-            if e.status == 429:
+            if e.status in (401, 403):
+                auth_errors += 1
+                log(f"erro de autorizacao ({auth_errors}/{AUTH_FATAL_AFTER}): {e}")
+                if auth_errors >= AUTH_FATAL_AFTER:
+                    log("ERRO FATAL: chave invalida ou IP nao autorizado para esta chave.")
+                    return 2
+            elif e.status == 404:
+                not_found += 1
+                log(f"clube nao encontrado ({not_found}/{NOT_FOUND_FATAL_AFTER}): {e}")
+                if not_found >= NOT_FOUND_FATAL_AFTER:
+                    log("ERRO FATAL: confira BS_CLUB_TAG.")
+                    return 2
+            elif e.status == 429:
                 try:
                     extra_wait = float(e.retry_after or 30)
                 except ValueError:
                     extra_wait = 30.0
-            log(f"erro da API ({errors}/{MAX_CONSECUTIVE_ERRORS}): {e}")
+                log(f"limite de consultas (429); esperando {extra_wait:.0f}s: {e}")
+            else:
+                log(f"erro da API ({errors} seguidos): {e}")
         except (urllib.error.URLError, TimeoutError, ConnectionError, ValueError, OSError) as e:
             errors += 1
-            log(f"erro de rede/dados ({errors}/{MAX_CONSECUTIVE_ERRORS}): {e!r}")
+            log(f"erro de rede/dados ({errors} seguidos): {e!r}")
 
-        if errors >= MAX_CONSECUTIVE_ERRORS:
-            log("Muitos erros seguidos, abortando.")
-            return 1
+        if errors > 1:  # falha persistente: espera cada vez mais, sem desistir
+            extra_wait = max(extra_wait, min(30.0 * (errors - 1), MAX_BACKOFF))
 
         next_tick = tick + interval + extra_wait
         if next_tick >= deadline:
+            if successes == 0 and errors:
+                log("Nenhuma consulta funcionou nesta rodada.")
+                return 1
             return 0
         sleep(max(0.0, next_tick - clock()))
 

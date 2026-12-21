@@ -108,6 +108,66 @@ class PollTests(unittest.TestCase):
         self.assertEqual(rc, 0)
         self.assertEqual(calls["n"], 5)
 
+    def _run_fake(self, fetch, duration=3000, interval=60):
+        t = {"now": 0.0}
+
+        def sleep(sec):
+            t["now"] += sec
+
+        with tempfile.TemporaryDirectory() as d:
+            rc = c.run("b", "t", "#CLUB", Path(d), duration, interval, fetch=fetch, sleep=sleep, clock=lambda: t["now"])
+        return rc
+
+    def test_isolated_403_does_not_abort(self):
+        calls = {"n": 0}
+
+        def fetch(*a, **k):
+            calls["n"] += 1
+            if calls["n"] in (3, 4):
+                raise c.ApiError(403, "accessDenied.invalidIp", "momentaneo")
+            return raw_club([m("#A", "A", calls["n"])])
+        self.assertEqual(self._run_fake(fetch), 0)
+        self.assertGreater(calls["n"], 10)
+
+    def test_long_outage_never_aborts_and_recovers(self):
+        calls = {"n": 0}
+
+        def fetch(*a, **k):
+            calls["n"] += 1
+            if 5 <= calls["n"] <= 16:  # 12 falhas seguidas (manutencao): antes abortava com 10
+                raise c.ApiError(503, "unknown", "manutencao")
+            return raw_club([m("#A", "A", calls["n"])])
+        self.assertEqual(self._run_fake(fetch, duration=6000), 0)
+        self.assertGreater(calls["n"], 16)
+
+    def test_round_with_no_success_returns_1_not_fatal(self):
+        def fetch(*a, **k):
+            raise c.ApiError(500, "unknown", "fora do ar")
+        self.assertEqual(self._run_fake(fetch), 1)
+
+    def test_wrong_club_tag_is_fatal_after_repeats(self):
+        def fetch(*a, **k):
+            raise c.ApiError(404, "notFound", "sem clube")
+        self.assertEqual(self._run_fake(fetch), 2)
+
+    def test_backoff_grows_but_is_capped(self):
+        t = {"now": 0.0}
+        gaps = []
+
+        def fetch(*a, **k):
+            gaps.append(t["now"])
+            raise c.ApiError(500, "unknown", "x")
+
+        def sleep(sec):
+            t["now"] += sec
+
+        with tempfile.TemporaryDirectory() as d:
+            c.run("b", "t", "#CLUB", Path(d), 3000, 60, fetch=fetch, sleep=sleep, clock=lambda: t["now"])
+        diffs = [b - a for a, b in zip(gaps, gaps[1:])]
+        self.assertEqual(diffs[0], 60)
+        self.assertGreater(diffs[3], diffs[1])
+        self.assertLessEqual(max(diffs), 60 + c.MAX_BACKOFF)
+
     def test_normalize_tag(self):
         self.assertEqual(c.normalize_tag("2yo0abc"), "#2Y00ABC")
         self.assertEqual(c.normalize_tag("%232ABC"), "#2ABC")

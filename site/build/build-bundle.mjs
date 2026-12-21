@@ -43,6 +43,24 @@ export async function buildBundle(dataDir, now = Date.now()) {
     } catch { /* arquivo corrompido: ignora */ }
   }
 
+  // Saude da coleta (ultimas rodadas do workflow), gerada na publicacao; opcional. Guarda so campos conhecidos.
+  let health = null;
+  const healthBuf = await readIf(path.join(dataDir, "health.json"));
+  if (healthBuf) {
+    try {
+      const j = JSON.parse(healthBuf.toString("utf8"));
+      if (j && Array.isArray(j.runs)) {
+        const str = (v) => (typeof v === "string" ? v.slice(0, 40) : null);
+        health = {
+          fetchedAt: str(j.fetchedAt),
+          runs: j.runs.slice(0, 30).map((r) => ({
+            status: str(r.status), conclusion: str(r.conclusion), createdAt: str(r.createdAt), updatedAt: str(r.updatedAt), event: str(r.event),
+          })),
+        };
+      }
+    } catch { /* ignora arquivo corrompido */ }
+  }
+
   const cutoff = now - EVENT_DAYS * 86400000;
   const events = [];
   for (const name of (await listIf(path.join(dataDir, "events"))).filter((n) => MONTH_FILE.test(n)).sort()) {
@@ -69,6 +87,7 @@ export async function buildBundle(dataDir, now = Date.now()) {
     membersCsv: csvBuf ? csvBuf.toString("utf8") : null,
     exMembers,
     history,
+    health,
     exMembersCsv: exCsvBuf ? exCsvBuf.toString("utf8") : null,
     xlsxB64: xlsxBuf ? toB64(new Uint8Array(xlsxBuf)) : null,
     events,

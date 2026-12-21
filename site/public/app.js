@@ -310,6 +310,25 @@ function renderResumo(root) {
     data.metricsAvailable ? card("Inativos", fmtNum(inativos)) : null,
     data.metricsAvailable ? card("Variação 24h", fmtSigned(gain24)) : null,
   )];
+  const hl = store.health();
+  if (hl) {
+    const hm = (t) => new Date(t).toLocaleTimeString("pt-BR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" });
+    const hd = (t) => new Date(t).toLocaleString("pt-BR", { timeZone: TZ, dateStyle: "short", timeStyle: "short" });
+    let text;
+    if (hl.stalled) {
+      text = `A coleta parece parada${hl.lastEnd ? ` desde ${hd(hl.lastEnd)}` : ""}. O vigia automático religa sozinho em até ~10 min; nada para fazer.`;
+    } else if (hl.active) {
+      text = "Coleta ativa.";
+    } else {
+      text = "Coleta entre rodadas (a próxima já está sendo iniciada).";
+    }
+    const c = hl.counts;
+    const extra = c.total ? ` Últimas ${c.total} rodadas: ${c.ok} ok${c.failed ? `, ${c.failed} com falha (o sistema se recupera sozinho)` : ""}.` : "";
+    const stale = hl.staleInfo ? " Informação de saúde desatualizada: o painel não é republicado há mais de 1 h 30." : "";
+    parts.push(h("p", { class: "health " + hl.level },
+      h("span", { class: "live" + (hl.level === "ok" ? "" : " off") }), text + extra + stale,
+      hl.fetchedAt ? h("span", { class: "muted" }, ` Verificado às ${hm(hl.fetchedAt)}.`) : null));
+  }
   if (!data.metricsAvailable) parts.push(h("p", { class: "muted" }, "As métricas (ganhos, inatividade) aparecem depois do primeiro relatório diário."));
 
   const last = reports.daily[0];

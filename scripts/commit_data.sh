@@ -17,14 +17,16 @@ fi
 git commit -q -m "dados: atualizacao $(date -u +%Y-%m-%dT%H:%MZ)"
 
 BRANCH="$(git rev-parse --abbrev-ref HEAD)"
-for i in 1 2 3; do
+for i in 1 2 3 4 5; do
   if git pull -q --rebase --autostash origin "$BRANCH" && git push -q origin "HEAD:$BRANCH"; then
     echo "Dados enviados."
     # Sinaliza para quem chamou que houve envio novo (usado para disparar a publicacao do painel).
     if [ -n "${PUSH_MARKER:-}" ]; then : > "$PUSH_MARKER"; fi
     exit 0
   fi
-  sleep 5
+  # Um "pull --rebase" que falha no meio deixaria o repositorio travado: desfaz antes de tentar de novo.
+  git rebase --abort >/dev/null 2>&1 || true
+  sleep $((i * 5))
 done
 echo "Falha ao enviar os dados." >&2
 exit 1

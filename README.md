@@ -41,11 +41,12 @@ Cada pessoa que sai do clube **depois do início da coleta** ganha uma linha em 
 
 | Arquivo | Quando roda | O que faz |
 |---|---|---|
-| `collect.yml` | encadeada: cada rodada (~57 min, consulta a cada 60 s) dispara a próxima ao terminar; o cron de hora em hora é só reserva | coleta e grava eventos |
+| `collect.yml` | encadeada: cada rodada (~57 min, consulta a cada 60 s) dispara a próxima ao terminar, **mesmo que tenha falhado por motivo passageiro** (só não encadeia se a chave/IP/clube estiverem errados) | coleta e grava eventos |
+| `watchdog.yml` | a cada ~10 min | **vigia**: mantém os workflows ativados (o GitHub desativa agendamentos de repositório público após 60 dias sem atividade) e, se não houver coleta rodando nem na fila, inicia uma |
 | `reports.yml` | todo dia às 06:10 (Brasília) | gera planilha e relatórios |
 | `publish-site.yml` | pedido pela coleta após cada envio de dados (no máximo a cada 2 min) e, de reserva, a cada 30 min | recalcula planilha, ganhos e inatividade (`reports.py --live`) e publica o painel (dados criptografados) no GitHub Pages |
 
-Os dois também podem ser executados manualmente em Actions > nome do workflow > Run workflow.
+Nenhum precisa ser executado à mão: a coleta se mantém sozinha. Se quiser, dá para rodar qualquer um em Actions > nome do workflow > Run workflow.
 
 ## Configuração (uma vez)
 
@@ -66,8 +67,16 @@ Os dois também podem ser executados manualmente em Actions > nome do workflow >
 - Actions > "Coletar dados do clube" > Run workflow.
 - Depois de ao menos uma coleta: Actions > "Gerar planilha e relatorios" > Run workflow. Confira `exports/` e `reports/` no repositório privado. O workflow `collect.yml` passou a usar `--profiles` para guardar os perfis.
 
+## Coleta sem intervenção (auto-recuperação)
+- **Falhas passageiras não derrubam a coleta.** Erro 403 isolado do proxy, manutenção da Supercell, rede instável ou limite de consultas (429) só geram novas tentativas, com espera crescente (até 4 min), até o fim da rodada. Só 5 erros 401/403 seguidos (chave/IP) ou 3 erros 404 seguidos (tag do clube) são tratados como fatais.
+- **A corrente se mantém.** Cada rodada inicia a próxima, também quando falha por motivo passageiro, e tenta de novo (5×) se o GitHub recusar o disparo.
+- **Vigia (`watchdog.yml`)** a cada ~10 min: religa a coleta se ela estiver parada e mantém os workflows ativados.
+- **Envio dos dados** tenta 5× com espera e desfaz um rebase travado antes de repetir.
+- **Saúde no painel:** a aba Resumo mostra se a coleta está ativa, quantas das últimas rodadas falharam e avisa se estiver parada. (A informação é atualizada a cada publicação do painel.)
+- **O que continua exigindo você:** chave/IP da Supercell inválidos ou `BS_CLUB_TAG` errado (o workflow fica vermelho e o GitHub avisa por e-mail) e a **expiração do `DATA_REPO_TOKEN`** (tokens do GitHub têm validade; anote a data e crie outro antes de vencer, senão toda a coleta e a publicação falham).
+
 ## Velocidade de atualização (tudo automático)
-1. **Coleta:** a API é consultada a cada 60 s. As rodadas se encadeiam sozinhas (uma dispara a próxima), então quase não há intervalo sem coleta. Erro de chave ou clube não fica em loop: nesse caso a cadeia para e o cron de hora em hora tenta de novo.
+1. **Coleta:** a API é consultada a cada 60 s. As rodadas se encadeiam sozinhas (uma dispara a próxima), então quase não há intervalo sem coleta. Se a corrente quebrar por qualquer motivo, o vigia religa em até ~10 min.
 2. **Envio:** `scripts/commit_loop.sh` envia os dados novos ao repositório privado a cada 60 s (`COMMIT_INTERVAL`).
 3. **Publicação:** quando há envio, o painel é republicado, no máximo a cada 2 min (`PUBLISH_MIN_GAP`). A cada publicação, ganhos 24h/7d/30d, inatividade, ex-membros e a planilha são recalculados (`reports.py --live`). Só os relatórios em texto continuam diários.
 4. **Navegador:** com o painel aberto, ele confere a cada 60 s se há versão nova e atualiza sozinho (sem perder a aba; não interrompe quem está digitando numa busca). O ponto verde ao lado de "Dados de…" mostra que a verificação está funcionando.

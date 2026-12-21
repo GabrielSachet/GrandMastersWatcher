@@ -119,3 +119,45 @@ test("quem acabou de sair vai para os ex-membros mesmo sem estar no arquivo de e
   // sem estado da API (só planilhas), nada muda
   assert.equal(listPlayers({ state: null, history: hist, now: NOW })[0].status, "member");
 });
+
+// ---- saúde da coleta ----
+import { summarizeHealth } from "../public/health.js";
+
+test("saúde: rodada ativa = ok, mesmo com falhas anteriores", () => {
+  const t = "2026-12-21T12:00:00Z";
+  const h = { fetchedAt: t, runs: [
+    { status: "in_progress", conclusion: null, createdAt: "2026-12-21T11:58:00Z", updatedAt: "2026-12-21T11:58:00Z" },
+    { status: "completed", conclusion: "failure", createdAt: "2026-12-21T10:50:00Z", updatedAt: "2026-12-21T11:57:00Z" },
+    { status: "completed", conclusion: "success", createdAt: "2026-12-21T09:50:00Z", updatedAt: "2026-12-21T10:49:00Z" },
+    { status: "completed", conclusion: "cancelled", createdAt: "2026-12-21T09:40:00Z", updatedAt: "2026-12-21T09:41:00Z" },
+  ] };
+  const s = summarizeHealth(h, Date.parse(t));
+  assert.equal(s.level, "ok");
+  assert.equal(s.active, true);
+  assert.deepEqual(s.counts, { ok: 1, failed: 1, total: 3 }); // cancelada não conta como falha
+});
+
+test("saúde: sem rodada ativa há mais de 20 min = parada", () => {
+  const h = { fetchedAt: "2026-12-21T12:00:00Z", runs: [{ status: "completed", conclusion: "success", updatedAt: "2026-12-21T11:20:00Z" }] };
+  const s = summarizeHealth(h, Date.parse("2026-12-21T12:00:00Z"));
+  assert.equal(s.stalled, true);
+  assert.equal(s.level, "bad");
+});
+
+test("saúde: entre rodadas (poucos minutos) não alarma; dados antigos avisam; sem dados = null", () => {
+  const h = { fetchedAt: "2026-12-21T12:00:00Z", runs: [{ status: "completed", conclusion: "success", updatedAt: "2026-12-21T11:55:00Z" }] };
+  assert.equal(summarizeHealth(h, Date.parse("2026-12-21T12:01:00Z")).level, "ok");
+  assert.equal(summarizeHealth(h, Date.parse("2026-12-21T14:00:00Z")).level, "warn");
+  assert.equal(summarizeHealth(null), null);
+  assert.equal(summarizeHealth({ runs: [] }), null);
+});
+
+test("buildBundle inclui a saúde só com campos conhecidos", async () => {
+  const d = await fs.mkdtemp(path.join(os.tmpdir(), "bshealth-"));
+  await fs.writeFile(path.join(d, "state.json"), JSON.stringify(state));
+  await fs.writeFile(path.join(d, "health.json"), JSON.stringify({ fetchedAt: "2026-12-21T12:00:00Z", runs: [
+    { status: "completed", conclusion: "success", createdAt: "a", updatedAt: "b", event: "workflow_dispatch", secret: "x" }] }));
+  const b = await buildBundle(d, NOW);
+  assert.deepEqual(Object.keys(b.health.runs[0]).sort(), ["conclusion", "createdAt", "event", "status", "updatedAt"]);
+  await fs.rm(d, { recursive: true, force: true });
+});
