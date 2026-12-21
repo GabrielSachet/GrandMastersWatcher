@@ -60,7 +60,7 @@ export function createStore(bundle, now = () => Date.now()) {
 
     /** Todas as pessoas conhecidas (membros, ex-membros da coleta e das planilhas). */
     players() {
-      return listPlayers({ state, exMembers: exList(), history, metrics: metricsMap(), now: now() });
+      return listPlayers({ state, exMembers: exList(), history, metrics: metricsMap(), events, now: now() });
     },
 
     /** Todos os nomes ja usados por uma pessoa (para a busca). */

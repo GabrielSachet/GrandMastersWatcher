@@ -25,7 +25,7 @@ function tenureDays(joinedAt, leftAt, now) {
 }
 
 /** Linha da lista "Jogadores": uma por pessoa conhecida (atuais + ex-membros da API + planilhas). */
-export function listPlayers({ state, exMembers = [], history, metrics, now = Date.now() }) {
+export function listPlayers({ state, exMembers = [], history, metrics, events = [], now = Date.now() }) {
   const out = new Map();
   const H = histMap(history);
   const put = (tag, o) => out.set(tag, { ...(out.get(tag) || { tag }), ...o });
@@ -62,6 +62,34 @@ export function listPlayers({ state, exMembers = [], history, metrics, now = Dat
       exitType: null, permaban: false,
     });
   }
+  // A coleta pela API manda em quem está no clube AGORA. Quem consta como membro na última planilha
+  // (ou só aparece em eventos de saída) mas não está mais no estado atual saiu: vai para os ex-membros,
+  // mesmo que o arquivo de ex-membros ainda não tenha sido regerado.
+  if (state && state.members) {
+    const leftEvent = new Map();
+    for (const e of events) {
+      if (e && e.type === "member_left" && typeof e.tag === "string" && Date.parse(e.ts) <= now) {
+        const prev = leftEvent.get(e.tag);
+        if (!prev || e.ts > prev.ts) leftEvent.set(e.tag, e);
+      }
+    }
+    for (const [tag, r] of out) {
+      if (mem[tag]) continue;
+      const ev = leftEvent.get(tag);
+      if (r.status === "member") {
+        r.status = "left";
+        r.exitType = null;
+      }
+      if (ev && !r.leftAt) r.leftAt = dayOf(Date.parse(ev.ts));
+    }
+    for (const [tag, ev] of leftEvent) { // saiu, mas não existe nem na planilha nem no arquivo de ex-membros
+      if (mem[tag] || out.has(tag)) continue;
+      put(tag, {
+        name: ev.name, status: "left", role: ev.role, trophies: ev.trophies ?? null, trophiesApprox: false,
+        joinedAt: null, leftAt: dayOf(Date.parse(ev.ts)), hasApi: true,
+      });
+    }
+  }
   const rows = [...out.values()];
   for (const r of rows) {
     r.tenureDays = tenureDays(r.joinedAt, r.leftAt, now);
@@ -91,7 +119,7 @@ export function apiTrophySeries(events, tag, current, now) {
 
 /** Detalhes completos de uma pessoa (ou null se a tag é desconhecida). */
 export function playerDetail({ tag, state, exMembers = [], history, metrics, events = [], now = Date.now() }) {
-  const row = listPlayers({ state, exMembers, history, metrics, now }).find((r) => r.tag === tag);
+  const row = listPlayers({ state, exMembers, history, metrics, events, now }).find((r) => r.tag === tag);
   if (!row) return null;
   const hp = histMap(history).get(tag) || null;
   const ex = exMembers.find((x) => x && x.tag === tag) || null;

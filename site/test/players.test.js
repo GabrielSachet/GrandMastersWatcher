@@ -99,3 +99,23 @@ test("buildBundle inclui o histórico e ignora arquivo corrompido", async () => 
   assert.equal((await buildBundle(d, NOW)).history, null);
   await fs.rm(d, { recursive: true, force: true });
 });
+
+test("quem acabou de sair vai para os ex-membros mesmo sem estar no arquivo de ex-membros", () => {
+  // #L consta como membro na última planilha, já não está no estado atual e só existe um evento de saída
+  const hist = { v: 1, players: [{ tag: "#L", name: "Lia", names: ["Lia"], status: "member", role: "member", joinedAt: "2026-01-01",
+    trophiesK: [[Date.parse("2026-12-20T12:00:00Z"), 50.5]], roles: [], pig: [] }] };
+  const evs = [{ ts: "2026-12-21T10:00:00Z", type: "member_left", tag: "#L", name: "Lia", role: "member", trophies: 50700 },
+    { ts: "2026-12-21T11:00:00Z", type: "member_left", tag: "#N", name: "Novo", role: "senior", trophies: 33000 }];
+  const rows = listPlayers({ state, exMembers: [], history: hist, events: evs, now: NOW });
+  const by = Object.fromEntries(rows.map((r) => [r.tag, r]));
+  assert.equal(by["#L"].status, "left");
+  assert.equal(by["#L"].leftAt, "2026-12-21");
+  assert.equal(by["#N"].status, "left"); // nem na planilha nem no arquivo: vem do evento
+  assert.equal(by["#N"].trophies, 33000);
+  assert.equal(by["#A"].status, "member");
+  // quem voltou (está no estado atual) continua membro, mesmo com evento de saída antigo
+  const back = listPlayers({ state, exMembers: [], history: null, events: [{ ts: "2026-12-10T10:00:00Z", type: "member_left", tag: "#A", name: "Ana", role: "member", trophies: 1 }], now: NOW });
+  assert.equal(back.find((r) => r.tag === "#A").status, "member");
+  // sem estado da API (só planilhas), nada muda
+  assert.equal(listPlayers({ state: null, history: hist, now: NOW })[0].status, "member");
+});
