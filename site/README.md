@@ -55,7 +55,7 @@ Depois disso, o painel é republicado logo depois de cada envio de dados (em ger
 ## Usando
 
 - **Entrar:** digite a senha. "Lembrar neste aparelho" guarda a senha no navegador, então use só em aparelho seu.
-- **Abas:** Resumo, Gráficos, Membros (com mini-gráfico de tendência de 7 dias), Jogadores (todas as pessoas, com o histórico das planilhas), Ex-membros (busca, ordenação e CSV), Eventos e Relatórios. Clicar no nome de alguém abre uma aba só dela (ficha, gráfico de troféus e linha do tempo).
+- **Abas:** Resumo, Gráficos, Membros (com mini-gráfico de tendência de 7 dias), Ex-membros (todos os que saíram, da coleta e das planilhas; busca, filtro, ordenação e CSV), Eventos e Relatórios. Clicar no nome de alguém abre uma aba só dela (ficha, gráfico de troféus e linha do tempo).
 - **Gráficos:** troféus do clube, saldo por dia, entradas e saídas, maiores ganhos, faixas de troféus e troféus de um jogador à escolha, para 7, 30 ou 90 dias. Passe o mouse (ou toque) para ver os valores; "Ver como tabela" mostra os números de cada gráfico. Tudo é calculado no navegador a partir dos eventos dos últimos 90 dias.
 - **Sair:** apaga a senha lembrada.
 - **Trocar a senha:** altere o secret `SITE_PASSWORD` e rode o workflow. Quem estiver com a antiga perde o acesso aos dados novos.

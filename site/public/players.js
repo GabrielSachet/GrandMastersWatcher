@@ -34,8 +34,9 @@ export function listPlayers({ state, exMembers = [], history, metrics, now = Dat
     const lt = last(hp.trophiesK);
     put(hp.tag, {
       name: hp.name, status: hp.status, role: hp.role, trophies: lt ? Math.round(lt[1] * 1000) : null, trophiesApprox: true,
-      joinedAt: hp.joinedAt || null, leftAt: hp.leftAt || null, pig: last(hp.pig) ? last(hp.pig)[1] : null,
-      hasHistory: true, exitType: hp.exitType || null, permaban: Boolean(hp.permaban),
+      joinedAt: hp.joinedAt || null, leftAt: hp.leftAt || null, noTag: Boolean(hp.noTag),
+      hasHistory: true, exitType: hp.exitType || null, permaban: Boolean(hp.permaban), reason: hp.reason || null,
+      leftSuspect: Boolean(hp.leftSuspect), leftRaw: hp.leftRaw || null,
     });
   }
   for (const x of exMembers) {
@@ -48,7 +49,7 @@ export function listPlayers({ state, exMembers = [], history, metrics, now = Dat
       role: x.last_role || prev.role,
       trophies: x.trophies_at_exit ?? prev.trophies ?? null, trophiesApprox: x.trophies_at_exit == null ? prev.trophiesApprox : false,
       joinedAt: prev.joinedAt || (x.first_joined_at ? dayOf(Date.parse(x.first_joined_at)) : null),
-      leftAt: leftMs ? dayOf(leftMs) : prev.leftAt || null, hasApi: true,
+      leftAt: leftMs ? dayOf(leftMs) : prev.leftAt || null, hasApi: true, exApi: x,
     });
   }
   const mem = (state && state.members) || {};
@@ -106,16 +107,15 @@ export function playerDetail({ tag, state, exMembers = [], history, metrics, eve
 
   const histSeries = hp ? hp.trophiesK.map(([t, k]) => ({ t, v: Math.round(k * 1000) })) : [];
   const apiSeries = apiTrophySeries(events, tag, apiMember ? apiMember.trophies : null, now);
-  const pigSeries = hp ? hp.pig.map(([t, v]) => ({ t, v })) : [];
 
   const detail = {
     ...row, names, hp, ex, metrics: (metrics && metrics.get(tag)) || null,
-    discord: hp ? hp.discord : null, notes: hp ? hp.notes : [], reason: hp ? hp.reason : null,
+    notes: hp ? hp.notes : [], reason: hp ? hp.reason : null,
     exitType: hp ? hp.exitType || null : null, exitCount: hp ? hp.exitCount || 0 : 0, permaban: hp ? Boolean(hp.permaban) : false,
     leftApprox: hp ? Boolean(hp.leftApprox) : false, leftRaw: hp ? hp.leftRaw || null : null, leftSuspect: hp ? Boolean(hp.leftSuspect) : false,
-    pastExit: hp ? hp.pastExit || null : null, sixMonthsDone: hp ? Boolean(hp.sixMonthsDone) : false, sixMonthsAt: hp ? hp.sixMonthsAt || null : null,
+    pastExit: hp ? hp.pastExit || null : null,
     firstSeen: hp ? hp.firstSeen : null,
-    histSeries, apiSeries, pigSeries,
+    histSeries, apiSeries,
   };
   detail.timeline = timeline(detail, mine);
   return detail;
@@ -127,7 +127,6 @@ export function timeline(d, apiEvents) {
   const push = (t, kind, text, approx = false) => { if (t != null && !Number.isNaN(t)) items.push({ t, kind, text, approx }); };
 
   if (d.joinedAt) push(dateMs(d.joinedAt), "join", "Entrou no clube");
-  if (d.sixMonthsAt && d.sixMonthsDone) push(dateMs(d.sixMonthsAt), "milestone", "Completou 6 meses no clube");
   if (d.hp) {
     const roles = d.hp.roles || [];
     roles.forEach(([t, r], i) => push(t, "role", i ? `Cargo: ${ROLE_PT[r] || r}` : `Cargo na primeira planilha: ${ROLE_PT[r] || r}`, true));

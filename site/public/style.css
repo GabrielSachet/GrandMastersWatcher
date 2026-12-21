@@ -142,3 +142,5 @@ button.link:hover { text-decoration: underline; }
 .charts > :empty { display: none; }
 .person-charts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 @media (max-width: 900px) { .person-charts { grid-template-columns: 1fr; } }
+.reason { max-width: 340px; white-space: normal; font-size: 13px; color: var(--muted); }
+.person-charts { grid-template-columns: minmax(0, 1fr); max-width: 760px; }

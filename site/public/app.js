@@ -223,13 +223,13 @@ $("refresh").addEventListener("click", async () => {
 const loaded = {};
 let currentTab = "resumo";
 const tabs = {
-  resumo: renderResumo, graficos: renderGraficos, membros: renderMembros, jogadores: renderJogadores,
+  resumo: renderResumo, graficos: renderGraficos, membros: renderMembros,
   exmembros: renderExMembros, eventos: renderEventos, relatorios: renderRelatorios,
 };
 
 const openTags = []; // abas de pessoas abertas (na ordem em que foram abertas)
 const MAX_PERSON_TABS = 12;
-const personSectionId = (tag) => "tab-p-" + tag.replace(/[^0-9A-Za-z]/g, "");
+const personSectionId = (tag) => "tab-p-" + [...tag].map((c) => c.codePointAt(0).toString(16)).join("-");
 const isPerson = (name) => name.startsWith("p:");
 const sectionFor = (name) => (isPerson(name) ? $(personSectionId(name.slice(2))) : $(`tab-${name}`));
 
@@ -281,7 +281,7 @@ function closePerson(tag, reselect = true) {
   if (sec) sec.remove();
   delete loaded["p:" + tag];
   renderPersonTabs();
-  if (reselect && currentTab === "p:" + tag) selectTab("jogadores");
+  if (reselect && currentTab === "p:" + tag) selectTab("exmembros");
   else if (reselect) selectTab(currentTab);
 }
 
@@ -321,78 +321,9 @@ function renderResumo(root) {
   root.replaceChildren(...parts);
 }
 
-// ---------- Jogadores (todas as pessoas conhecidas) ----------
-
 const fmtDay = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
 const statusClass = (st) => (st === "member" ? "ok" : st === "expelled" || st === "banned" ? "bad" : "");
-
-function renderJogadores(root) {
-  const all = store.players();
-  if (!all.length) { root.replaceChildren(noData()); return; }
-  const hasHistory = Boolean(store.history());
-  const cols = [
-    { key: "name", label: "Nome", cell: (p) => h("td", {}, personLink(p.tag, p.name)) },
-    { key: "tag", label: "Tag" },
-    { key: "status", label: "Situação", get: (p) => STATUS_PT[p.status] || p.status, cell: (p) => h("td", {}, h("span", { class: "badge " + statusClass(p.status) }, STATUS_PT[p.status] || p.status)) },
-    { key: "role", label: "Cargo", get: (p) => rolePt(p.role) },
-    { key: "trophies", label: "Troféus", num: true, fmt: (v, p) => (v == null ? "" : (p.trophiesApprox ? "≈ " : "") + fmtNum(v)) },
-    { key: "joinedAt", label: "Entrou", fmt: fmtDay },
-    { key: "leftAt", label: "Saiu", fmt: fmtDay },
-    { key: "tenureDays", label: "Dias no clube", num: true, fmt: fmtNum },
-    { key: "pig", label: "Pig", num: true, fmt: fmtNum },
-  ];
-  let sortKey = null, sortDir = -1, query = "", filter = ""; // sem ordenação escolhida: membros atuais primeiro, por troféus
-  const search = h("input", { type: "search", placeholder: "Buscar nome, nome antigo ou tag", "aria-label": "Buscar pessoa" });
-  const select = h("select", { "aria-label": "Situação" },
-    [["", "Todos"], ["member", "Membros atuais"], ["gone", "Quem já saiu"], ["left", "Saiu"], ["expelled", "Expulsos"], ["banned", "Banidos"]]
-      .map(([v, t]) => h("option", { value: v }, t)));
-  const info = h("p", { class: "muted" });
-  const tbody = h("tbody"), thead = h("tr");
-  const value = (p, c) => (c.get ? c.get(p) : p[c.key]);
-
-  function draw() {
-    const q = query.toLowerCase();
-    let rows = all.filter((p) => !filter || (filter === "gone" ? p.status !== "member" : p.status === filter));
-    if (q) {
-      rows = rows.filter((p) => {
-        const d = store.playerNames(p.tag);
-        return `${p.name} ${p.tag} ${d.join(" ")}`.toLowerCase().includes(q);
-      });
-    }
-    const col = cols.find((c) => c.key === sortKey);
-    if (col) {
-      rows = [...rows].sort((a, b) => {
-        const va = value(a, col), vb = value(b, col);
-        if (va == null || va === "") return 1;
-        if (vb == null || vb === "") return -1;
-        return (typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), "pt-BR")) * sortDir;
-      });
-    }
-    info.textContent = `${fmtNum(rows.length)} pessoa(s).`;
-    tbody.replaceChildren(...rows.map((p) => h("tr", {}, cols.map((c) => {
-      if (c.cell) return c.cell(p);
-      const v = value(p, c);
-      return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v, p) : (v ?? ""));
-    }))));
-    thead.replaceChildren(...cols.map((c) => h("th", {
-      class: "sortable" + (c.num ? " num" : ""),
-      "aria-sort": sortKey === c.key ? (sortDir > 0 ? "ascending" : "descending") : "none",
-      onclick: () => { sortDir = sortKey === c.key ? -sortDir : (c.num ? -1 : 1); sortKey = c.key; draw(); },
-    }, c.label + (sortKey === c.key ? (sortDir > 0 ? " ▲" : " ▼") : ""))));
-  }
-  search.addEventListener("input", () => { query = search.value.trim(); draw(); });
-  select.addEventListener("change", () => { filter = select.value; draw(); });
-  draw();
-
-  root.replaceChildren(
-    h("div", { class: "toolbar" }, search, select),
-    info,
-    h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, thead), tbody)),
-    h("p", { class: "muted" }, hasHistory
-      ? "Clique no nome para abrir a aba da pessoa. “≈” = valor aproximado das planilhas manuais (anotado em milhares); sem “≈” = valor exato da coleta pela API."
-      : "O histórico das planilhas ainda não foi importado: aqui só aparecem as pessoas vistas desde o início da coleta pela API (veja o README, “Importar planilhas antigas”)."),
-  );
-}
+const tagLabel = (p) => (p.noTag ? "sem ID" : p.tag);
 
 // ---------- Aba de uma pessoa ----------
 
@@ -402,7 +333,6 @@ function renderPessoa(root, tag) {
   const card = (label, value, cls = "") => (value == null || value === "" ? null
     : h("div", { class: "card" }, h("div", { class: "label" }, label), h("div", { class: "value " + cls }, value)));
   const m = d.metrics;
-  const pigLast = d.pigSeries.length ? d.pigSeries[d.pigSeries.length - 1].v : null;
   const isMember = d.status === "member";
   const left = d.leftSuspect ? `data inválida (${d.leftRaw || "?"})` : d.leftAt ? (d.leftApprox ? "~" : "") + fmtDay(d.leftAt) : "";
 
@@ -410,7 +340,7 @@ function renderPessoa(root, tag) {
     h("h2", {}, d.name),
     h("span", { class: "badge " + statusClass(d.status) }, STATUS_PT[d.status] || d.status),
     d.role ? h("span", { class: "badge" }, rolePt(d.role)) : null,
-    h("span", { class: "muted" }, d.tag),
+    h("span", { class: "muted" }, tagLabel(d)),
     h("span", { class: "spacer" }),
     h("button", { class: "btn secondary", type: "button", onclick: () => closePerson(tag) }, "Fechar aba"));
   const aliases = d.names.filter((n) => n !== d.name);
@@ -421,9 +351,6 @@ function renderPessoa(root, tag) {
     card("Tempo no clube", d.tenureDays != null ? `${fmtNum(d.tenureDays)} dias` : ""),
     isMember ? null : card("Saída", left),
     isMember ? null : card("Tipo de saída", d.exitType && d.exitType !== "unknown" ? STATUS_PT[d.exitType] + (d.exitCount > 1 ? ` (${d.exitCount}ª vez)` : "") : ""),
-    card("Pig", pigLast != null ? fmtNum(pigLast) : ""),
-    card("Discord", d.discord),
-    d.sixMonthsDone ? card("6 meses", "⭐ completou") : (d.sixMonthsAt && isMember ? card("6 meses em", fmtDay(d.sixMonthsAt)) : null),
     m && m.gain24h != null ? card("Troféus 24h", fmtSigned(m.gain24h), m.gain24h > 0 ? "pos" : m.gain24h < 0 ? "neg" : "") : null,
     m && m.gain7d != null ? card("Troféus 7d", fmtSigned(m.gain7d), m.gain7d > 0 ? "pos" : m.gain7d < 0 ? "neg" : "") : null,
     m && m.gain30d != null ? card("Troféus 30d", fmtSigned(m.gain30d), m.gain30d > 0 ? "pos" : m.gain30d < 0 ? "neg" : "") : null,
@@ -460,26 +387,24 @@ function renderPessoa(root, tag) {
   range.addEventListener("change", drawChart);
   drawChart();
 
-  const pigBox = d.pigSeries.length >= 2
-    ? lineChart({ title: "Pig (contagem anotada na planilha)", series: [{ name: "Pig", cls: "s1", step: true, points: d.pigSeries }], yMin: 0 })
-    : null;
-
   const rows = d.timeline.slice(0, 150).map((it) => h("tr", {},
     h("td", {}, (it.approx ? "≈ " : "") + new Date(it.t).toLocaleDateString("pt-BR", { timeZone: TZ })), h("td", {}, it.text)));
 
-  root.replaceChildren(
+  const sparse = !cards.children.length && !notes.length;
+  root.replaceChildren(...[
     head,
     aliases.length ? h("p", { class: "muted" }, "Já usou os nomes: ", aliases.join(" → "), " → ", d.name) : null,
     cards,
     notes.length ? h("ul", { class: "notes" }, notes) : null,
     h("div", { class: "toolbar" }, h("span", { class: "muted" }, "Período:"), range),
-    h("div", { class: "charts person-charts" }, chartBox, pigBox),
+    h("div", { class: "charts person-charts" }, chartBox),
     h("h2", {}, "Linha do tempo"),
     rows.length
       ? h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Quando"), h("th", {}, "O que aconteceu"))), h("tbody", {}, rows)))
       : h("p", { class: "empty" }, "Sem registros."),
     h("p", { class: "muted" }, "Planilha = valores anotados à mão (aproximados, em milhares de troféus; “≈” nas datas = visto na planilha daquele dia). Coleta = valores exatos da API, desde que ela começou."),
-  );
+    sparse ? h("p", { class: "muted" }, "Dessa pessoa só foi anotado o nome (e a situação), sem troféus ou datas. Fica salvo aqui mesmo assim.") : null,
+  ].filter(Boolean));
 }
 
 // ---------- Gráficos ----------
@@ -624,39 +549,45 @@ function renderMembros(root) {
 // ---------- Ex-membros ----------
 
 function renderExMembros(root) {
-  const { items } = store.exMembers();
-  if (!items.length) {
-    root.replaceChildren(h("p", { class: "empty" }, "Nenhum ex-membro registrado ainda. Quem sair do clube depois do início da coleta aparece aqui."));
+  const all = store.players().filter((p) => p.status !== "member");
+  if (!all.length) {
+    root.replaceChildren(h("p", { class: "empty" }, "Nenhum ex-membro registrado ainda. Quem sair do clube aparece aqui; o histórico das planilhas entra pelo import_history.py (veja o README)."));
     return;
   }
-  const dash = (v) => (v == null || v === "" ? "" : v);
+  const api = (f) => (p) => (p.exApi ? f(p.exApi) : null);
   const cols = [
-    { key: "name", label: "Nome", cell: (x) => h("td", {}, personLink(x.tag, x.name)) },
-    { key: "tag", label: "Tag" },
-    { key: "last_role", label: "Último cargo", get: (x) => rolePt(x.last_role) },
-    { key: "left_at", label: "Saiu em", fmt: (v) => (v ? fmtTs(v) : "") },
-    { key: "days_in_club", label: "Dias no clube", num: true,
-      get: (x) => x.days_in_club,
-      fmt: (v, x) => (v == null ? "" : (x.was_member_before_collection ? "≥ " : "") + Number(v).toFixed(1).replace(".", ",")) },
-    { key: "times_joined", label: "Passagens", num: true, fmt: fmtNum },
-    { key: "trophies_at_exit", label: "Troféus ao sair", num: true, fmt: fmtNum },
-    { key: "peak_in_club", label: "Pico no clube", num: true, fmt: fmtNum },
-    { key: "gain_in_club", label: "Ganho no clube", num: true, signed: true },
-    { key: "last_activity", label: "Última atividade", fmt: (v) => (v ? fmtTs(v) : "") },
-    { key: "record", label: "Recorde (perfil)", num: true, get: (x) => x.profile?.highestTrophies ?? null, fmt: fmtNum },
-    { key: "level", label: "Nível", num: true, get: (x) => x.profile?.expLevel ?? null, fmt: fmtNum },
-    { key: "club", label: "Clube atual", get: (x) => (x.profile ? (x.profile.club ? x.profile.club.name || x.profile.club.tag : "Sem clube") : "") },
+    { key: "name", label: "Nome", cell: (p) => h("td", {}, personLink(p.tag, p.name)) },
+    { key: "tag", label: "Tag", get: tagLabel },
+    { key: "status", label: "Situação", get: (p) => STATUS_PT[p.status] || p.status,
+      cell: (p) => h("td", {}, h("span", { class: "badge " + statusClass(p.status) }, STATUS_PT[p.status] || p.status)) },
+    { key: "role", label: "Último cargo", get: (p) => rolePt(p.role) },
+    { key: "leftAt", label: "Saiu em", get: (p) => p.leftAt || "", fmt: (v, p) => (p.leftSuspect ? "data inválida" : fmtDay(v)) },
+    { key: "joinedAt", label: "Entrou em", fmt: fmtDay },
+    { key: "tenureDays", label: "Dias no clube", num: true, fmt: fmtNum },
+    { key: "trophies", label: "Troféus ao sair", num: true, fmt: (v, p) => (v == null ? "" : (p.trophiesApprox ? "≈ " : "") + fmtNum(v)) },
+    { key: "reason", label: "Motivo", cell: (p) => h("td", { class: "reason" }, p.reason || "") },
+    { key: "times_joined", label: "Passagens", num: true, get: api((x) => x.times_joined), fmt: fmtNum },
+    { key: "peak_in_club", label: "Pico no clube", num: true, get: api((x) => x.peak_in_club), fmt: fmtNum },
+    { key: "gain_in_club", label: "Ganho no clube", num: true, get: api((x) => x.gain_in_club), signed: true },
+    { key: "last_activity", label: "Última atividade", get: api((x) => x.last_activity), fmt: (v) => (v ? fmtTs(v) : "") },
+    { key: "record", label: "Recorde (perfil)", num: true, get: api((x) => x.profile?.highestTrophies ?? null), fmt: fmtNum },
+    { key: "level", label: "Nível", num: true, get: api((x) => x.profile?.expLevel ?? null), fmt: fmtNum },
+    { key: "club", label: "Clube atual", get: api((x) => (x.profile ? (x.profile.club ? x.profile.club.name || x.profile.club.tag : "Sem clube") : "")) },
   ];
-  let sortKey = "left_at", sortDir = -1, query = "";
-  const search = h("input", { type: "search", placeholder: "Buscar nome ou tag", "aria-label": "Buscar ex-membro" });
+  let sortKey = "leftAt", sortDir = -1, query = "", filter = "";
+  const search = h("input", { type: "search", placeholder: "Buscar nome, nome antigo ou tag", "aria-label": "Buscar ex-membro" });
+  const select = h("select", { "aria-label": "Tipo de saída" },
+    [["", "Todos"], ["left", "Saiu"], ["expelled", "Expulsos"], ["banned", "Banidos"], ["unknown", "Saída não anotada"]]
+      .map(([v, t]) => h("option", { value: v }, t)));
+  const info = h("p", { class: "muted" });
   const tbody = h("tbody");
   const thead = h("tr");
-  const value = (x, c) => (c.get ? c.get(x) : x[c.key]);
+  const value = (p, c) => (c.get ? c.get(p) : p[c.key]);
 
   function draw() {
     const q = query.toLowerCase();
-    let rows = items;
-    if (q) rows = rows.filter((x) => `${x.name} ${x.tag} ${(x.names || []).join(" ")}`.toLowerCase().includes(q));
+    let rows = all.filter((p) => !filter || p.status === filter);
+    if (q) rows = rows.filter((p) => `${p.name} ${p.tag} ${store.playerNames(p.tag).join(" ")}`.toLowerCase().includes(q));
     const col = cols.find((c) => c.key === sortKey);
     rows = [...rows].sort((a, b) => {
       const va = value(a, col), vb = value(b, col);
@@ -664,12 +595,13 @@ function renderExMembros(root) {
       if (vb == null || vb === "") return -1;
       return (typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), "pt-BR")) * sortDir;
     });
-    tbody.replaceChildren(...rows.map((x) =>
+    info.textContent = `${fmtNum(rows.length)} ex-membro(s).`;
+    tbody.replaceChildren(...rows.map((p) =>
       h("tr", {}, cols.map((c) => {
-        const v = value(x, c);
-        if (c.cell) return c.cell(x);
+        if (c.cell) return c.cell(p);
+        const v = value(p, c);
         if (c.signed) return signedCell(v);
-        return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v, x) : dash(v));
+        return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v, p) : (v ?? ""));
       })),
     ));
     thead.replaceChildren(...cols.map((c) =>
@@ -681,15 +613,17 @@ function renderExMembros(root) {
     ));
   }
   search.addEventListener("input", () => { query = search.value.trim(); draw(); });
+  select.addEventListener("change", () => { filter = select.value; draw(); });
   draw();
 
   root.replaceChildren(
     h("div", { class: "toolbar" },
-      search, h("span", { class: "spacer" }),
+      search, select, h("span", { class: "spacer" }),
       downloadButton("ex-membros.csv", "Baixar CSV", "secondary"),
     ),
+    info,
     h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, thead), tbody)),
-    h("p", { class: "muted" }, "Só aparecem pessoas que saíram depois do início da coleta. “≥” indica que já estavam no clube antes e o tempo real é maior. Dados de perfil (recorde, nível, clube atual) vêm da última foto salva da conta; o CSV tem mais colunas."),
+    h("p", { class: "muted" }, "Junta a coleta pela API e as planilhas manuais. “≈” = valor aproximado da planilha (em milhares); sem “≈” = exato. Quem não tem ID anotado aparece como “sem ID”. Clique no nome para abrir a aba da pessoa. Colunas de Passagens a Clube atual só existem para quem saiu depois do início da coleta; o CSV tem mais colunas."),
   );
 }
 

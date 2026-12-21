@@ -5,7 +5,9 @@ As planilhas ("Clube brawl stars (DD-MM-AAAA_HHh-MMm).xlsx") tem duas secoes:
 membros atuais (linha 2 em diante) e ex-membros (depois do cabecalho "Nome | ID | Saida | ...").
 O layout mudou varias vezes ao longo do ano, entao as colunas sao lidas pelo NOME do cabecalho.
 
-NAO sao importados (anotacoes sem utilidade): "Informacoes diversas", "Dias off p/ ser expulso" e "Safe?".
+NAO sao importados (sem utilidade): "Informacoes diversas", "Dias off p/ ser expulso", "Safe?", "Pig",
+"Discord" e "6 Meses". Linhas de ex-membros sem ID (so o nome) SAO importadas, com a chave "sem-id:<nome>",
+para que nada fique de fora.
 
 Uso:
     python import_history.py --src "pasta com os .xlsx" --data-dir data [--tz America/Sao_Paulo]
@@ -154,16 +156,10 @@ def col_map(header) -> dict:
             m.setdefault("role", i)
         elif n.startswith("trofeus"):
             m.setdefault("trophies", i)
-        elif n in ("pig", "megapig"):
-            m.setdefault("pig", i)
         elif n.startswith("anotac"):
             m.setdefault("notes", i)
-        elif n == "discord":
-            m.setdefault("discord", i)
         elif n in ("data que entrou", "entrou"):
             m.setdefault("joined", i)
-        elif n == "6 meses":
-            m.setdefault("six", i)
         elif n == "saida":
             m.setdefault("exit", i)
         elif n.startswith("data"):
@@ -172,7 +168,7 @@ def col_map(header) -> dict:
             m.setdefault("permaban", i)
         elif n.startswith("motivo"):
             m.setdefault("reason", i)
-        # ignoradas de proposito: "safe?", "dias off p/ ser expulso", "informacoes diversas"
+        # ignoradas de proposito: "safe?", "dias off p/ ser expulso", "informacoes diversas", "pig", "discord", "6 meses"
     return m
 
 
@@ -202,6 +198,10 @@ def read_snapshot(path: Path) -> dict:
             continue
         sec, cm = ("m", mm) if i < ex_i else ("x", xm)
         tag = clean_tag(cell(r, cm, "tag"))
+        if not tag and sec == "x":
+            nm = text(cell(r, cm, "name"))
+            if nm:  # ex-membro sem ID anotado: guarda mesmo assim, identificado pelo nome
+                tag = "sem-id:" + nm.casefold()
         if not tag:
             continue
         target = members if sec == "m" else exs
@@ -227,10 +227,10 @@ def build(src: Path, tz_name: str = "America/Sao_Paulo") -> dict:
 
     def pl(tag):
         return players.setdefault(tag, {
-            "tag": tag, "names": [], "_seen": [], "discord": None, "notes": [], "reason": None,
-            "joinedAt": None, "sixMonthsAt": None, "sixMonthsDone": False, "leftAt": None, "leftApprox": False,
+            "tag": tag, "noTag": tag.startswith("sem-id:"), "names": [], "_seen": [], "notes": [], "reason": None,
+            "joinedAt": None, "leftAt": None, "leftApprox": False,
             "leftRaw": None, "exitType": None, "exitCount": 0, "permaban": False,
-            "trophiesK": [], "roles": [], "pig": [], "presence": [], "_exit_snap": -1, "_last_snap": -1,
+            "trophiesK": [], "roles": [], "presence": [], "_exit_snap": -1, "_last_snap": -1,
         })
 
     for idx, (t, path) in enumerate(files):
@@ -259,12 +259,6 @@ def build(src: Path, tz_name: str = "America/Sao_Paulo") -> dict:
             role = role_of(cell(r, cm, "role"))
             if role and (not p["roles"] or p["roles"][-1][1] != role):
                 p["roles"].append([ms, role])
-            pig = cell(r, cm, "pig")
-            if isinstance(pig, (int, float)) and not isinstance(pig, bool) and (not p["pig"] or p["pig"][-1][1] != int(pig)):
-                p["pig"].append([ms, int(pig)])
-            d = text(cell(r, cm, "discord"))
-            if d:
-                p["discord"] = d
             note = text(cell(r, cm, "notes"))
             if note and note not in p["notes"]:
                 p["notes"].append(note)
@@ -272,14 +266,6 @@ def build(src: Path, tz_name: str = "America/Sao_Paulo") -> dict:
             j, _ = parse_date(jraw)
             if j and j <= today:
                 p["joinedAt"] = j.isoformat()
-            if "⭐" in str(jraw or ""):
-                p["sixMonthsDone"] = True
-            sraw = cell(r, cm, "six")
-            s, _ = parse_date(sraw)
-            if s:
-                p["sixMonthsAt"] = s.isoformat()
-            if "⭐" in str(sraw or ""):
-                p["sixMonthsDone"] = True
 
         for tag, (r, cm) in snap["exs"].items():
             p = pl(tag)
@@ -306,12 +292,6 @@ def build(src: Path, tz_name: str = "America/Sao_Paulo") -> dict:
             reason = text(cell(r, cm, "reason"))
             if reason:
                 p["reason"] = reason
-            d = text(cell(r, cm, "discord"))
-            if d:
-                p["discord"] = d
-            pig = cell(r, cm, "pig")
-            if isinstance(pig, (int, float)) and not isinstance(pig, bool) and (not p["pig"] or p["pig"][-1][1] != int(pig)):
-                p["pig"].append([ms, int(pig)])
 
     last = len(snaps) - 1
     out = []

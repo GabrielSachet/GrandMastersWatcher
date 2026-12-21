@@ -49,6 +49,7 @@ class ImportHistoryTest(unittest.TestCase):
                        ["Beto", "(#BBB222)", "Expulso II", "30/12/2025 - 29/10/2026", 11.0, "Sim", '3 dias off (mudou o nome de "B1" para "Beto")', "bb"],
                        ["Luca", "(#LLL444)", "Saiu", "22/10/2026 - 02/11/2029", 0.0, "-", "-", "-"],
                        ["Xavi", "(#XXX333)", "Expulso", "~~01/05/2025", 6.0, "-", "3 dias off (Data aproximada)", "-"],
+                       ["Sem Id", "?", "Expulso", "?", "?", "-", "3 dias off", "-"],
                    ])
         self.h = ih.build(self.src)
         self.by = {p["tag"]: p for p in self.h["players"]}
@@ -80,10 +81,9 @@ class ImportHistoryTest(unittest.TestCase):
         self.assertEqual([r for _, r in a["roles"]], ["senior", "vicePresident"])
         self.assertEqual(a["names"], ["Ana", "Ana 👑"])
         self.assertEqual(a["name"], "Ana 👑")
-        self.assertEqual(a["discord"], "ana_d")
         self.assertEqual(a["joinedAt"], "2025-04-07")
-        self.assertTrue(a["sixMonthsDone"])
-        self.assertEqual(a["pig"][-1][1], 21)
+        for ignored in ("discord", "pig", "sixMonthsDone", "sixMonthsAt"):
+            self.assertNotIn(ignored, a)
 
     def test_rejoined_member_keeps_past_exit(self):
         x = self.by["#XXX333"]
@@ -106,16 +106,23 @@ class ImportHistoryTest(unittest.TestCase):
         self.assertTrue(l["leftSuspect"])
         self.assertEqual(l["leftRaw"], "22/10/2026 - 02/11/2029")
 
+    def test_ex_member_without_id_is_kept(self):
+        n = self.by["sem-id:sem id"]
+        self.assertTrue(n["noTag"])
+        self.assertEqual((n["name"], n["status"], n["exitType"], n["reason"]), ("Sem Id", "expelled", "expelled", "3 dias off"))
+        self.assertIsNone(n["leftAt"])
+        self.assertEqual(n["trophiesK"], [])
+
     def test_ignored_columns_are_not_imported(self):
         blob = json.dumps(self.h, ensure_ascii=False)
-        for junk in ("lixo", "Bom dia", "3d"):
+        for junk in ("lixo", "Bom dia", "3d", "ana_d", "gm_gc001"):
             self.assertNotIn(junk, blob)
 
     def test_cli_writes_file(self):
         out = Path(self.tmp.name) / "data"
         self.assertEqual(ih.main(["--src", str(self.src), "--data-dir", str(out)]), 0)
         j = json.loads((out / "history" / "history.json").read_text(encoding="utf-8"))
-        self.assertEqual(len(j["players"]), 4)
+        self.assertEqual(len(j["players"]), 5)
 
 
 if __name__ == "__main__":

@@ -14,11 +14,12 @@ const state = { club_tag: "#C", club: { name: "C", trophies: 3 }, members: {
 } };
 const exMembers = [{ tag: "#X", name: "Xavi", last_role: "member", left_at: "2026-12-20T20:56:44Z", trophies_at_exit: 98321, names: ["Xavi"], first_joined_at: null }];
 const history = { v: 1, snapshots: [], players: [
-  { tag: "#A", name: "Ana", names: ["Aninha", "Ana"], status: "member", role: "senior", joinedAt: "2026-01-10", discord: "ana_d", notes: ["amiga da Rita"],
+  { tag: "#A", name: "Ana", names: ["Aninha", "Ana"], status: "member", role: "senior", joinedAt: "2026-01-10", notes: ["amiga da Rita"],
     trophiesK: [[Date.parse("2026-06-01T12:00:00Z"), 50.1], [Date.parse("2026-07-01T12:00:00Z"), 52.4]], roles: [[Date.parse("2026-06-01T12:00:00Z"), "member"], [Date.parse("2026-07-01T12:00:00Z"), "senior"]],
-    pig: [[Date.parse("2026-06-01T12:00:00Z"), 1], [Date.parse("2026-07-01T12:00:00Z"), 4]], sixMonthsDone: true, sixMonthsAt: "2026-07-10" },
+    pig: [] },
   { tag: "#X", name: "Xavi", names: ["Xavi"], status: "expelled", exitType: "expelled", exitCount: 2, leftAt: "2026-12-20", reason: "3 dias off", permaban: false,
     joinedAt: "2026-12-07", trophiesK: [[Date.parse("2026-12-10T12:00:00Z"), 98.3]], roles: [], pig: [] },
+  { tag: "sem-id:fulano", noTag: true, name: "Fulano", names: ["Fulano"], status: "unknown", exitType: "unknown", trophiesK: [], roles: [] },
   { tag: "#Z", name: "Zeca", names: ["Zeca", "Zequinha"], status: "left", exitType: "left", leftAt: "2026-03-01", joinedAt: "2026-02-01", trophiesK: [[1, 30]], roles: [], pig: [] },
 ] };
 const events = [
@@ -30,7 +31,10 @@ const events = [
 test("listPlayers une API e planilhas, API manda no que é atual", () => {
   const rows = listPlayers({ state, exMembers, history, now: NOW });
   const by = Object.fromEntries(rows.map((r) => [r.tag, r]));
-  assert.equal(rows.length, 4); // A, R, X, Z
+  assert.equal(rows.length, 5); // A, R, X, Z + um sem ID
+  assert.equal(by["sem-id:fulano"].noTag, true);
+  assert.equal(by["sem-id:fulano"].status, "unknown");
+  assert.equal(by["#X"].exApi.tag, "#X");
   assert.equal(by["#A"].trophies, 55000);
   assert.equal(by["#A"].trophiesApprox, false);
   assert.equal(by["#R"].status, "member");
@@ -55,9 +59,9 @@ test("playerDetail junta nomes, séries e linha do tempo", () => {
   assert.ok(d.names.includes("Aninha2"));
   assert.equal(d.histSeries[1].v, 52400);
   assert.equal(d.apiSeries.at(-1).v, 55000);
-  assert.equal(d.discord, "ana_d");
+  assert.equal("pigSeries" in d, false);
   const kinds = d.timeline.map((t) => t.kind);
-  assert.ok(kinds.includes("join") && kinds.includes("milestone") && kinds.includes("role") && kinds.includes("name"));
+  assert.ok(kinds.includes("join") && kinds.includes("role") && kinds.includes("name"));
   for (let i = 1; i < d.timeline.length; i++) assert.ok(d.timeline[i - 1].t >= d.timeline[i].t);
 });
 
@@ -76,7 +80,7 @@ test("apiTrophySeries começa no valor antigo do primeiro evento", () => {
 
 test("store expõe players/player e funciona sem histórico", () => {
   const st = createStore({ state, events, exMembers, history, generatedAt: "x" }, () => NOW);
-  assert.equal(st.players().length, 4);
+  assert.equal(st.players().length, 5);
   assert.equal(st.player("#Z").names.includes("Zequinha"), true);
   assert.deepEqual(st.playerNames("#Z"), ["Zeca", "Zequinha"]);
   const bare = createStore({ state, events: [], exMembers: [] }, () => NOW);
@@ -90,7 +94,7 @@ test("buildBundle inclui o histórico e ignora arquivo corrompido", async () => 
   await fs.writeFile(path.join(d, "state.json"), JSON.stringify(state));
   await fs.writeFile(path.join(d, "history", "history.json"), JSON.stringify(history));
   const b = await buildBundle(d, NOW);
-  assert.equal(b.history.players.length, 3);
+  assert.equal(b.history.players.length, 4);
   await fs.writeFile(path.join(d, "history", "history.json"), "{quebrado");
   assert.equal((await buildBundle(d, NOW)).history, null);
   await fs.rm(d, { recursive: true, force: true });
