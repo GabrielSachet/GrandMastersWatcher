@@ -1,0 +1,52 @@
+name: Vigia da coleta
+
+# Garante que a coleta nunca fique parada sem voce precisar fazer nada:
+#  1) mantem os workflows ativados (o GitHub desativa agendamentos de repositorios publicos
+#     depois de 60 dias sem atividade);
+#  2) se nao ha rodada de coleta em andamento nem na fila, inicia uma.
+on:
+  schedule:
+    # A cada 10 minutos (minutos fora do horario de pico do GitHub).
+    - cron: "4,14,24,34,44,54 * * * *"
+  workflow_dispatch: {}
+
+concurrency:
+  group: watchdog
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  actions: write
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Manter workflows ativos e religar a coleta se estiver parada
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for wf in collect.yml publish-site.yml reports.yml watchdog.yml; do
+            gh workflow enable "$wf" >/dev/null 2>&1 || true
+          done
+
+          active=""
+          for attempt in 1 2 3; do
+            if active="$(gh run list --workflow collect.yml --limit 30 --json status \
+                 --jq '[.[] | select(.status=="in_progress" or .status=="queued" or .status=="waiting" or .status=="pending" or .status=="requested")] | length')"; then
+              break
+            fi
+            active=""; sleep 5
+          done
+
+          if [ -z "$active" ]; then
+            echo "Nao consegui consultar as rodadas; tentando iniciar a coleta por garantia."
+            gh workflow run collect.yml || echo "Aviso: nao consegui iniciar a coleta."
+          elif [ "$active" = "0" ]; then
+            echo "Nenhuma rodada de coleta ativa: iniciando uma."
+            gh workflow run collect.yml
+          else
+            echo "Coleta ativa ($active rodada(s) em andamento ou na fila). Nada a fazer."
+          fi
