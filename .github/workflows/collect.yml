@@ -1,9 +1,11 @@
 name: Coletar dados do clube
 
+# Quem inicia as rodadas:
+#  - a propria rodada anterior, no fim (corrente: quase sem intervalo);
+#  - o workflow "Vigia da coleta" (watchdog.yml), a cada ~10 min, se a corrente quebrar;
+#  - voce, manualmente (nao e mais necessario).
+# Por isso NAO ha "schedule" aqui: dois gatilhos iguais fariam o GitHub cancelar rodadas.
 on:
-  schedule:
-    # Inicia uma rodada por hora (minuto 7 evita o horario de pico do GitHub).
-    - cron: "7 * * * *"
   workflow_dispatch: {}
 
 # Uma rodada por vez; a seguinte espera a atual terminar.
@@ -33,22 +35,25 @@ jobs:
           token: ${{ secrets.DATA_REPO_TOKEN }}
           path: data
 
-      - name: Consultar o clube a cada 60s por ~55 min
+      - name: Consultar o clube a cada 60s por ~57 min
+        id: collect
         env:
           BS_API_TOKEN: ${{ secrets.BS_API_TOKEN }}
           BS_CLUB_TAG: ${{ secrets.BS_CLUB_TAG }}
           BS_API_BASE: ${{ vars.BS_API_BASE }}
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          COMMIT_INTERVAL: "120"
-          PUBLISH_MIN_GAP: "300"
+          COMMIT_INTERVAL: "60"
+          PUBLISH_MIN_GAP: "120"
         run: |
           # Envia os dados a cada 2 min e, se houve mudanca, pede a publicacao do painel.
           bash scripts/commit_loop.sh &
           COMMITTER=$!
           STATUS=0
-          python3 collector.py --duration 3300 --interval 60 --profiles || STATUS=$?
+          python3 collector.py --duration 3420 --interval 60 --profiles || STATUS=$?
           kill "$COMMITTER" 2>/dev/null || true
+          # 0 = ok, 1 = a rodada toda falhou por motivo passageiro, 2 = chave/IP/clube errados
+          echo "status=$STATUS" >> "$GITHUB_OUTPUT"
           exit "$STATUS"
 
       - name: Commit final no repositorio de dados e publicacao do painel
@@ -61,3 +66,19 @@ jobs:
           rm -f "$PUSH_MARKER"
           bash scripts/commit_data.sh
           if [ -e "$PUSH_MARKER" ]; then gh workflow run publish-site.yml || echo "Aviso: nao foi possivel pedir a publicacao do painel."; fi
+
+      - name: Encadear a proxima rodada (sem intervalo entre elas)
+        # Encadeia SEMPRE, mesmo que esta rodada tenha falhado por motivo passageiro (manutencao da
+        # API, rede, proxy). So nao encadeia se foi cancelada por voce ou se a configuracao esta
+        # errada (status 2: chave/IP/clube), para nao ficar em loop; nesse caso o vigia tenta de
+        # novo a cada ~10 min e o workflow fica vermelho (o GitHub avisa por e-mail).
+        if: ${{ !cancelled() && steps.collect.outputs.status != '2' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          for i in 1 2 3 4 5; do
+            if gh workflow run collect.yml; then exit 0; fi
+            echo "Tentativa $i de encadear falhou; aguardando..."; sleep $((i * 10))
+          done
+          echo "Aviso: nao foi possivel encadear a proxima rodada (o vigia cobre em ate ~10 min)."
