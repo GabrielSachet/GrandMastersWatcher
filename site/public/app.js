@@ -1,6 +1,7 @@
 import { renderMarkdown } from "./md.js";
 import { decryptJson, WrongPasswordError } from "./crypto.js";
 import { createStore } from "./store.js";
+import { askGemini, buildClubContext, buildSystemPrompt, ChatError, DEFAULT_MODEL, MAX_QUESTION, MODEL_SUGGESTIONS, validModel } from "./chat.js";
 
 const ROLE_PT = { member: "Membro", senior: "Sênior", vicePresident: "Vice-presidente", president: "Presidente" };
 const TYPE_PT = {
@@ -9,6 +10,8 @@ const TYPE_PT = {
 };
 const TZ = "America/Sao_Paulo";
 const STORAGE_KEY = "painel_clube_senha";
+const KEY_STORAGE = "painel_clube_gemini_key";
+const MODEL_STORAGE = "painel_clube_gemini_model";
 
 // ---------- utilidades ----------
 
@@ -119,6 +122,9 @@ function logout() {
   store = null;
   password = "";
   remember("");
+  chatHistory.length = 0;
+  sessionKey = "";
+  lsSet(KEY_STORAGE, "");
   $("app").hidden = true;
   $("lock").hidden = false;
   $("pw").value = "";
@@ -162,7 +168,7 @@ $("refresh").addEventListener("click", async () => {
 
 const loaded = {};
 let currentTab = "resumo";
-const tabs = { resumo: renderResumo, membros: renderMembros, exmembros: renderExMembros, eventos: renderEventos, relatorios: renderRelatorios };
+const tabs = { resumo: renderResumo, membros: renderMembros, exmembros: renderExMembros, eventos: renderEventos, relatorios: renderRelatorios, chat: renderChat };
 
 function selectTab(name) {
   currentTab = name;
@@ -407,6 +413,109 @@ function renderRelatorios(root) {
     h("div", { class: "report-list" }, group("Semanais", "weekly", list.weekly), group("Diários", "daily", list.daily)),
     body));
   if (buttons[0]) buttons[0].click();
+}
+
+// ---------- Chat com IA ----------
+
+const chatHistory = []; // [{ role: "user" | "model", text }], fica so na memoria da aba
+let sessionKey = ""; // chave digitada, mantida ate sair (mesmo sem "lembrar")
+
+function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }
+function lsSet(k, v) {
+  try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* armazenamento indisponivel */ }
+}
+
+const CHAT_EXAMPLES = [
+  "Quem está inativo há mais tempo?",
+  "Quem mais ganhou troféus nos últimos 7 dias?",
+  "Quem entrou ou saiu do clube esta semana?",
+  "Resuma o último relatório diário.",
+];
+
+function renderChat(root) {
+  const keyInput = h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Cole aqui a chave do Google AI Studio", "aria-label": "Chave da API do Gemini", value: lsGet(KEY_STORAGE) || sessionKey });
+  const modelInput = h("input", { type: "text", list: "model-list", spellcheck: "false", "aria-label": "Modelo", value: lsGet(MODEL_STORAGE) || DEFAULT_MODEL });
+  const datalist = h("datalist", { id: "model-list" }, MODEL_SUGGESTIONS.map((m) => h("option", { value: m })));
+  const remember = h("input", { type: "checkbox", id: "chat-remember", checked: Boolean(lsGet(KEY_STORAGE)) });
+  const status = h("p", { class: "muted", role: "status" });
+  const log = h("div", { class: "chat-log", "aria-live": "polite" });
+  const box = h("textarea", { rows: "2", maxlength: String(MAX_QUESTION), placeholder: "Pergunte algo sobre o clube…", "aria-label": "Pergunta" });
+  const send = h("button", { class: "btn", type: "submit" }, "Enviar");
+  const clear = h("button", { class: "btn secondary", type: "button" }, "Limpar conversa");
+  let busy = false;
+
+  const bubble = (m) => {
+    const el = h("div", { class: "msg " + (m.role === "user" ? "user" : "bot") });
+    if (m.role === "user") el.textContent = m.text;
+    else el.innerHTML = renderMarkdown(m.text); // renderMarkdown escapa todo o conteudo
+    return el;
+  };
+  function draw() {
+    if (!chatHistory.length) {
+      log.replaceChildren(h("div", { class: "chat-empty" },
+        h("p", { class: "muted" }, "Exemplos:"),
+        CHAT_EXAMPLES.map((q) => h("button", { type: "button", class: "chip", onclick: () => { box.value = q; box.focus(); } }, q))));
+      return;
+    }
+    log.replaceChildren(...chatHistory.map(bubble));
+    log.scrollTop = log.scrollHeight;
+  }
+
+  function saveSettings() {
+    sessionKey = keyInput.value.trim();
+    lsSet(KEY_STORAGE, remember.checked ? keyInput.value.trim() : "");
+    lsSet(MODEL_STORAGE, modelInput.value.trim() === DEFAULT_MODEL ? "" : modelInput.value.trim());
+  }
+  [keyInput, modelInput, remember].forEach((el) => el.addEventListener("change", saveSettings));
+
+  clear.addEventListener("click", () => { chatHistory.length = 0; status.textContent = ""; draw(); });
+  box.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
+  });
+
+  const form = h("form", { class: "chat-form" }, box, h("div", { class: "toolbar" }, send, clear));
+  form.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const q = box.value.trim();
+    if (!q || busy) return;
+    const key = keyInput.value.trim();
+    const model = modelInput.value.trim() || DEFAULT_MODEL;
+    if (!key) { status.textContent = "Cole sua chave do Google AI Studio acima para começar."; keyInput.focus(); return; }
+    if (!validModel(model)) { status.textContent = "Nome de modelo inválido."; modelInput.focus(); return; }
+    saveSettings();
+    busy = true; send.disabled = true;
+    status.textContent = "Pensando…";
+    chatHistory.push({ role: "user", text: q });
+    box.value = "";
+    draw();
+    try {
+      const system = buildSystemPrompt(buildClubContext(store));
+      const answer = await askGemini({ apiKey: key, model, system, history: chatHistory });
+      chatHistory.push({ role: "model", text: answer });
+      status.textContent = "";
+    } catch (ex) {
+      chatHistory.pop(); // a pergunta nao foi respondida: devolve ao campo para tentar de novo
+      box.value = q;
+      status.textContent = ex instanceof ChatError ? ex.message : "Erro inesperado ao falar com a IA.";
+    } finally {
+      busy = false; send.disabled = false;
+      draw();
+    }
+  });
+
+  root.replaceChildren(
+    h("div", { class: "notice" },
+      h("strong", {}, "Antes de usar: "),
+      "ao perguntar, nomes, tags e troféus dos membros são enviados ao Google. No plano gratuito do Google AI Studio, o Google pode usar esses dados para melhorar seus produtos (exceto no Reino Unido, Suíça e Espaço Econômico Europeu). Use só se todos no clube estiverem de acordo. A chave fica só neste navegador e nunca passa pelo painel."),
+    h("details", { class: "settings", open: !keyInput.value },
+      h("summary", {}, "Configurações da IA"),
+      h("div", { class: "settings-grid" },
+        h("label", {}, "Chave da API (grátis em aistudio.google.com/apikey)", keyInput),
+        h("label", {}, "Modelo", modelInput, datalist),
+        h("label", { class: "check", for: "chat-remember" }, remember, "Lembrar a chave neste aparelho (só use em aparelho seu; “Sair” apaga)"),
+        h("p", { class: "muted" }, "O plano gratuito tem limites por minuto e por dia. Se aparecer erro de limite, espere um pouco."))),
+    log, status, form);
+  draw();
 }
 
 // ---------- início ----------

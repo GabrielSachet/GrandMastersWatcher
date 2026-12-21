@@ -77,3 +77,23 @@ td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
 .check { display: flex; gap: 8px; align-items: center; font-size: 13px; color: var(--muted); }
 .btn:disabled { opacity: .6; cursor: wait; }
 [hidden] { display: none !important; }
+
+/* Chat IA */
+.notice { background: var(--mute-bg); border-left: 3px solid var(--accent); border-radius: 0 8px 8px 0; padding: 10px 14px; font-size: 13px; margin: 8px 0 12px; }
+.settings { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 8px 14px; margin-bottom: 12px; }
+.settings summary { cursor: pointer; font-weight: 600; }
+.settings-grid { display: grid; gap: 10px; margin-top: 10px; }
+.settings-grid label { display: grid; gap: 4px; font-size: 13px; color: var(--muted); }
+.settings-grid label.check { display: flex; }
+.settings-grid input[type="password"], .settings-grid input[type="text"], .chat-form textarea { background: var(--bg); color: var(--text); border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; font: inherit; width: 100%; }
+.chat-log { background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 12px; min-height: 220px; max-height: 60vh; overflow-y: auto; display: flex; flex-direction: column; gap: 10px; }
+.msg { max-width: 85%; padding: 8px 12px; border-radius: 12px; overflow-wrap: anywhere; min-width: 0; }
+.msg.user { align-self: flex-end; background: var(--accent); color: #fff; white-space: pre-wrap; }
+@media (prefers-color-scheme: dark) { .msg.user { color: #0b1020; } }
+.msg.bot { align-self: flex-start; background: var(--mute-bg); }
+.msg.bot > :first-child { margin-top: 0; } .msg.bot > :last-child { margin-bottom: 0; }
+.chat-empty { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.chip { background: var(--card); color: var(--text); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+.chat-form { margin-top: 10px; }
+.chat-form textarea { resize: vertical; }
+.msg code, .report-body code { background: var(--bg); border-radius: 4px; padding: 0 4px; font-size: .92em; }

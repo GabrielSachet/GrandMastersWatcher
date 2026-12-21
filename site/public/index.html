@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self' https://generativelanguage.googleapis.com; base-uri 'none'; form-action 'none'">
   <meta name="referrer" content="no-referrer">
   <title>Painel do clube</title>
   <link rel="icon" href="data:,">
@@ -42,6 +42,7 @@
       <button role="tab" data-tab="exmembros" aria-selected="false">Ex-membros</button>
       <button role="tab" data-tab="eventos" aria-selected="false">Eventos</button>
       <button role="tab" data-tab="relatorios" aria-selected="false">Relatórios</button>
+      <button role="tab" data-tab="chat" aria-selected="false">Chat IA</button>
     </nav>
 
     <main>
@@ -51,6 +52,7 @@
       <section id="tab-exmembros" role="tabpanel" hidden></section>
       <section id="tab-eventos" role="tabpanel" hidden></section>
       <section id="tab-relatorios" role="tabpanel" hidden></section>
+      <section id="tab-chat" role="tabpanel" hidden></section>
     </main>
   </div>
 
