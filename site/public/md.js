@@ -5,11 +5,6 @@ export function esc(s) {
   return String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
 }
 
-// Escapa primeiro e so depois troca **negrito** e `codigo`: o resultado continua seguro.
-export function inline(s) {
-  return esc(s).replace(/\*\*([^*\n]+?)\*\*/g, "<strong>$1</strong>").replace(/`([^`\n]+?)`/g, "<code>$1</code>");
-}
-
 function splitRow(line) {
   let t = line.trim();
   if (t.startsWith("|")) t = t.slice(1);
@@ -28,7 +23,7 @@ export function renderMarkdown(md) {
     if (!line.trim()) { i++; continue; }
 
     const h = /^(#{1,4})\s+(.*)$/.exec(line);
-    if (h) { out.push(`<h${h[1].length}>${inline(h[2])}</h${h[1].length}>`); i++; continue; }
+    if (h) { out.push(`<h${h[1].length}>${esc(h[2])}</h${h[1].length}>`); i++; continue; }
 
     if (/^---+\s*$/.test(line)) { out.push("<hr>"); i++; continue; }
 
@@ -45,9 +40,9 @@ export function renderMarkdown(md) {
       const rows = [];
       while (i < lines.length && lines[i].trim().startsWith("|")) { rows.push(splitRow(lines[i])); i++; }
       out.push(
-        "<div class=\"table-wrap\"><table><thead><tr>" + head.map((c) => `<th>${inline(c)}</th>`).join("") +
+        "<div class=\"table-wrap\"><table><thead><tr>" + head.map((c) => `<th>${esc(c)}</th>`).join("") +
         "</tr></thead><tbody>" +
-        rows.map((r) => "<tr>" + r.map((c) => `<td>${inline(c)}</td>`).join("") + "</tr>").join("") +
+        rows.map((r) => "<tr>" + r.map((c) => `<td>${esc(c)}</td>`).join("") + "</tr>").join("") +
         "</tbody></table></div>",
       );
       continue;
@@ -56,23 +51,16 @@ export function renderMarkdown(md) {
     if (/^[-*]\s+/.test(line)) {
       const items = [];
       while (i < lines.length && /^[-*]\s+/.test(lines[i])) { items.push(lines[i].replace(/^[-*]\s+/, "")); i++; }
-      out.push("<ul>" + items.map((t) => `<li>${inline(t)}</li>`).join("") + "</ul>");
-      continue;
-    }
-
-    if (/^\d+[.)]\s+/.test(line)) {
-      const items = [];
-      while (i < lines.length && /^\d+[.)]\s+/.test(lines[i])) { items.push(lines[i].replace(/^\d+[.)]\s+/, "")); i++; }
-      out.push("<ol>" + items.map((t) => `<li>${inline(t)}</li>`).join("") + "</ol>");
+      out.push("<ul>" + items.map((t) => `<li>${esc(t)}</li>`).join("") + "</ul>");
       continue;
     }
 
     const buf = [];
-    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|---+\s*$|>|[-*]\s|\d+[.)]\s)/.test(lines[i]) && !lines[i].trim().startsWith("|")) {
+    while (i < lines.length && lines[i].trim() && !/^(#{1,4}\s|---+\s*$|>|[-*]\s)/.test(lines[i]) && !lines[i].trim().startsWith("|")) {
       buf.push(lines[i]); i++;
     }
     if (!buf.length) { buf.push(lines[i]); i++; }
-    out.push(`<p>${inline(buf.join(" "))}</p>`);
+    out.push(`<p>${esc(buf.join(" "))}</p>`);
   }
   return out.join("\n");
 }

@@ -50,32 +50,15 @@ Aba **Actions** > **Publicar painel** > Run workflow. Em um ou dois minutos o en
 
 `https://SEU-USUARIO.github.io/NOME-DO-REPOSITORIO/`
 
-Depois disso, o painel é republicado logo depois de cada envio de dados (em geral 3 a 8 min após a mudança), com uma publicação de reserva a cada 30 min. O botão **Atualizar** na tela baixa a versão mais recente sem precisar fechar.
+Depois disso, o painel é republicado logo depois de cada envio de dados (em geral 2 a 4 min após a mudança), com uma publicação de reserva a cada 30 min. Com o painel aberto, ele confere a cada 60 s se há versão nova e se atualiza sozinho; o botão **Atualizar** força a conferência na hora.
 
 ## Usando
 
 - **Entrar:** digite a senha. "Lembrar neste aparelho" guarda a senha no navegador, então use só em aparelho seu.
-- **Abas:** Resumo, Membros, Ex-membros (busca, ordenação e CSV), Eventos, Relatórios e Chat IA.
+- **Abas:** Resumo, Gráficos, Membros (com mini-gráfico de tendência de 7 dias), Ex-membros (busca, ordenação e CSV), Eventos e Relatórios.
+- **Gráficos:** troféus do clube, saldo por dia, entradas e saídas, maiores ganhos, faixas de troféus e troféus de um jogador à escolha, para 7, 30 ou 90 dias. Passe o mouse (ou toque) para ver os valores; "Ver como tabela" mostra os números de cada gráfico. Tudo é calculado no navegador a partir dos eventos dos últimos 90 dias.
 - **Sair:** apaga a senha lembrada.
 - **Trocar a senha:** altere o secret `SITE_PASSWORD` e rode o workflow. Quem estiver com a antiga perde o acesso aos dados novos.
-
-## Chat IA (Gemini)
-
-A aba **Chat IA** responde perguntas sobre o clube ("quem está inativo?", "quem saiu esta semana?"). Tudo acontece no navegador: o painel monta um resumo dos dados (membros, ex-membros, eventos dos últimos 30 dias, último relatório diário e semanal) e envia direto ao Google junto com a pergunta.
-
-**Cada pessoa usa a própria chave**, grátis no Google AI Studio (aistudio.google.com/apikey):
-1. Gere a chave e cole em *Configurações da IA* na aba.
-2. Opcional: marque "Lembrar a chave neste aparelho". Sem isso, ela vale só até fechar a aba. **Sair** apaga a chave guardada.
-3. O modelo padrão é `gemini-2.5-flash`. Se o Google aposentar o nome, troque o modelo no campo (ele sugere alguns).
-
-Por que não embutir uma chave no pacote: qualquer pessoa com a senha do painel poderia extraí-la e gastar a cota (ou a conta) do dono.
-
-Cuidados:
-- **Privacidade:** nomes, tags e troféus vão para o Google. No plano gratuito o Google pode usar esses dados para treinar modelos (exceto Reino Unido, Suíça e Espaço Econômico Europeu). Avise o clube.
-- **Limites:** o plano gratuito tem limite por minuto e por dia; o painel mostra uma mensagem quando atinge.
-- **O que a IA não sabe:** mensagens do chat do clube, partidas, vitórias e brawlers não são coletados. "Inativo" significa troféus parados.
-- A conversa fica só na memória da aba (some ao recarregar a página). A IA pode errar contas: confira números importantes na aba Membros.
-- A política de segurança da página (CSP) libera somente `generativelanguage.googleapis.com` além do próprio site.
 
 ## O que é público e o que não é
 
@@ -84,8 +67,6 @@ Cuidados:
 | o código e a tela de login | nomes, tags, troféus, cargos |
 | que o site existe | eventos, relatórios, planilha |
 | o tamanho do arquivo cifrado e quando ele é atualizado | |
-
-Ao usar o Chat IA, os dados da pergunta saem do painel para o Google (veja a seção acima).
 
 Limitações a conhecer:
 - Todos usam a **mesma senha**. Não dá para remover uma pessoa só, só trocar a senha para todos.

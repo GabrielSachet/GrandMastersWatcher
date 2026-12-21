@@ -544,7 +544,8 @@ def log(msg: str) -> None:
     print(msg, flush=True)  # nunca imprimir nomes: o log do Actions e publico
 
 
-def run(data_dir: Path, now: datetime, tz_name: str, inactive_days: int, weekly: bool | None) -> int:
+def run(data_dir: Path, now: datetime, tz_name: str, inactive_days: int, weekly: bool | None,
+        live: bool = False) -> int:
     state_path = data_dir / "state.json"
     if not state_path.exists():
         log("state.json nao encontrado: rode o coletor primeiro.")
@@ -556,6 +557,12 @@ def run(data_dir: Path, now: datetime, tz_name: str, inactive_days: int, weekly:
     metrics = compute(state, events, now, inactive_days)
     ex_members = build_ex_members(state, events, load_profiles(data_dir), now)
     write_exports(data_dir, state, events, metrics, tz, ex_members)
+
+    if live:
+        # Modo "ao vivo": so atualiza planilha/CSVs (ganhos, inatividade, ex-membros).
+        # Os relatorios diarios/semanais continuam sendo gerados uma vez por dia.
+        log(f"ok (ao vivo): {len(state['members'])} membros, {len(ex_members)} ex-membros, {len(events)} eventos; gerado: planilha")
+        return 0
 
     daily = build_report("daily", state, events, now, tz, tz_name, inactive_days)
     p = data_dir / "reports" / "daily" / f"{now.astimezone(tz):%Y-%m-%d}.md"
@@ -583,6 +590,8 @@ def main(argv: list[str] | None = None) -> int:
     p.add_argument("--weekly", action=argparse.BooleanOptionalAction, default=None,
                    help="forca (ou impede) o relatorio semanal; padrao: so nas segundas")
     p.add_argument("--now", help="data/hora UTC ISO (para testes)")
+    p.add_argument("--live", action="store_true",
+                   help="so atualiza planilha e CSVs (sem relatorios); usado na publicacao do painel")
     args = p.parse_args(argv)
 
     now = parse_ts(args.now) if args.now else datetime.now(timezone.utc)
@@ -591,7 +600,7 @@ def main(argv: list[str] | None = None) -> int:
         inactive = int(os.environ.get("INACTIVE_DAYS") or 3)
     except ValueError:
         inactive = 3
-    return run(Path(args.data_dir), now, tz_name, inactive, args.weekly)
+    return run(Path(args.data_dir), now, tz_name, inactive, args.weekly, args.live)
 
 
 if __name__ == "__main__":

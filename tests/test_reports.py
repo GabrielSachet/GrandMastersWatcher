@@ -134,6 +134,19 @@ class RunTests(unittest.TestCase):
             r.run(data, datetime(2026, 12, 22, 9, 10, tzinfo=timezone.utc), "America/Sao_Paulo", 3, None)  # terca
             self.assertFalse((data / "reports" / "weekly").exists())
 
+    def test_live_updates_exports_but_not_reports(self):
+        with tempfile.TemporaryDirectory() as d:
+            data = Path(d)
+            (data / "state.json").write_text(json.dumps(make_state()), encoding="utf-8")
+            (data / "events").mkdir()
+            (data / "events" / "2026-12.jsonl").write_text(
+                "\n".join(json.dumps(e) for e in make_events()) + "\n", encoding="utf-8")
+            self.assertEqual(r.run(data, NOW, "America/Sao_Paulo", 3, None, live=True), 0)
+            self.assertTrue((data / "exports" / "membros.csv").exists())
+            self.assertTrue((data / "exports" / "membros.xlsx").exists())
+            self.assertTrue((data / "exports" / "ex-membros.json").exists())
+            self.assertFalse((data / "reports").exists())
+
     def test_missing_state(self):
         with tempfile.TemporaryDirectory() as d:
             self.assertEqual(r.run(Path(d), NOW, "America/Sao_Paulo", 3, None), 2)

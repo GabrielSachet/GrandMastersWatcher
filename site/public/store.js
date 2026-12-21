@@ -50,6 +50,9 @@ export function createStore(bundle, now = () => Date.now()) {
     generatedAt: bundle.generatedAt || null,
     hasData: Boolean(state),
 
+    /** Estado atual e eventos brutos (90 dias), para os graficos. */
+    raw() { return { state, events }; },
+
     members() {
       if (!state) return null;
       const metrics = new Map();

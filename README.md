@@ -40,9 +40,9 @@ Cada pessoa que sai do clube **depois do início da coleta** ganha uma linha em 
 
 | Arquivo | Quando roda | O que faz |
 |---|---|---|
-| `collect.yml` | de hora em hora (consulta a cada 60 s por ~55 min) | coleta e grava eventos |
+| `collect.yml` | encadeada: cada rodada (~57 min, consulta a cada 60 s) dispara a próxima ao terminar; o cron de hora em hora é só reserva | coleta e grava eventos |
 | `reports.yml` | todo dia às 06:10 (Brasília) | gera planilha e relatórios |
-| `publish-site.yml` | pedido pela coleta após cada envio de dados (no máximo a cada 5 min) e, de reserva, a cada 30 min | publica o painel (dados criptografados) no GitHub Pages |
+| `publish-site.yml` | pedido pela coleta após cada envio de dados (no máximo a cada 2 min) e, de reserva, a cada 30 min | recalcula planilha, ganhos e inatividade (`reports.py --live`) e publica o painel (dados criptografados) no GitHub Pages |
 
 Os dois também podem ser executados manualmente em Actions > nome do workflow > Run workflow.
 
@@ -65,8 +65,13 @@ Os dois também podem ser executados manualmente em Actions > nome do workflow >
 - Actions > "Coletar dados do clube" > Run workflow.
 - Depois de ao menos uma coleta: Actions > "Gerar planilha e relatorios" > Run workflow. Confira `exports/` e `reports/` no repositório privado. O workflow `collect.yml` passou a usar `--profiles` para guardar os perfis.
 
-## Velocidade de atualização
-Durante a coleta, `scripts/commit_loop.sh` envia os dados novos ao repositório privado a cada 2 min (`COMMIT_INTERVAL`). Quando há envio, ele pede a publicação do painel, no máximo uma vez a cada 5 min (`PUBLISH_MIN_GAP`); um pedido bloqueado pelo intervalo fica pendente e sai depois. O envio final da rodada também pede a publicação. Para isso o workflow de coleta tem a permissão `actions: write`. O resultado típico é o painel mostrar uma mudança em 3 a 8 min. Relatórios, ganhos e status de inatividade continuam sendo recalculados uma vez por dia.
+## Velocidade de atualização (tudo automático)
+1. **Coleta:** a API é consultada a cada 60 s. As rodadas se encadeiam sozinhas (uma dispara a próxima), então quase não há intervalo sem coleta. Erro de chave ou clube não fica em loop: nesse caso a cadeia para e o cron de hora em hora tenta de novo.
+2. **Envio:** `scripts/commit_loop.sh` envia os dados novos ao repositório privado a cada 60 s (`COMMIT_INTERVAL`).
+3. **Publicação:** quando há envio, o painel é republicado, no máximo a cada 2 min (`PUBLISH_MIN_GAP`). A cada publicação, ganhos 24h/7d/30d, inatividade, ex-membros e a planilha são recalculados (`reports.py --live`). Só os relatórios em texto continuam diários.
+4. **Navegador:** com o painel aberto, ele confere a cada 60 s se há versão nova e atualiza sozinho (sem perder a aba; não interrompe quem está digitando numa busca). O ponto verde ao lado de "Dados de…" mostra que a verificação está funcionando.
+
+Resultado típico: uma mudança no jogo aparece no painel aberto em cerca de 2 a 4 min.
 
 ## Pontos de atenção
 

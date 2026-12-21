@@ -60,11 +60,3 @@ test("esc cuida de null e aspas", () => {
   assert.equal(esc(null), "");
   assert.equal(esc(`"'<>&`), "&quot;&#39;&lt;&gt;&amp;");
 });
-
-test("negrito, código e lista numerada são renderizados sem abrir brecha de HTML", async () => {
-  const { renderMarkdown } = await import("../public/md.js");
-  const out = renderMarkdown("**Ana** <img src=x onerror=1> `#A`\n\n1. um **dois**\n2. três");
-  assert.match(out, /<strong>Ana<\/strong> &lt;img src=x onerror=1&gt; <code>#A<\/code>/);
-  assert.match(out, /<ol><li>um <strong>dois<\/strong><\/li><li>três<\/li><\/ol>/);
-  assert.doesNotMatch(out, /<img/);
-});

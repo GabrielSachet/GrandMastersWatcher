@@ -1,7 +1,8 @@
 import { renderMarkdown } from "./md.js";
 import { decryptJson, WrongPasswordError } from "./crypto.js";
 import { createStore } from "./store.js";
-import { askGemini, buildClubContext, buildSystemPrompt, ChatError, DEFAULT_MODEL, MAX_QUESTION, MODEL_SUGGESTIONS, validModel } from "./chat.js";
+import { lineChart, barChart, hbarChart, sparkline, fmtInt, fmtSignedInt } from "./charts.js";
+import { clubSeries, memberSeries, memberSeriesMap, dailySeries, topGainers, histogram, detectResets } from "./analytics.js";
 
 const ROLE_PT = { member: "Membro", senior: "Sênior", vicePresident: "Vice-presidente", president: "Presidente" };
 const TYPE_PT = {
@@ -10,8 +11,6 @@ const TYPE_PT = {
 };
 const TZ = "America/Sao_Paulo";
 const STORAGE_KEY = "painel_clube_senha";
-const KEY_STORAGE = "painel_clube_gemini_key";
-const MODEL_STORAGE = "painel_clube_gemini_model";
 
 // ---------- utilidades ----------
 
@@ -81,18 +80,30 @@ function downloadButton(name, label, cls) {
 let store = null;
 let password = "";
 
-async function loadStore(pass) {
+let lastRaw = ""; // texto do ultimo pacote baixado (cada publicacao muda o texto: sal e iv novos)
+
+async function fetchRaw(cache = "no-store") {
   let res;
   try {
-    res = await fetch("./data.enc.json", { cache: "no-store" });
+    res = await fetch("./data.enc.json", { cache });
   } catch {
     throw new Error("Não foi possível baixar os dados. Verifique a conexão.");
   }
   if (res.status === 404) throw new Error("Os dados ainda não foram publicados.");
   if (!res.ok) throw new Error(`Erro ao baixar os dados (${res.status}).`);
+  return res.text();
+}
+
+async function openRaw(raw, pass) {
   let blob;
-  try { blob = await res.json(); } catch { throw new Error("Arquivo de dados inválido."); }
-  return createStore(await decryptJson(blob, pass));
+  try { blob = JSON.parse(raw); } catch { throw new Error("Arquivo de dados inválido."); }
+  const st = createStore(await decryptJson(blob, pass));
+  lastRaw = raw;
+  return st;
+}
+
+async function loadStore(pass) {
+  return openRaw(await fetchRaw(), pass);
 }
 
 function remember(pass) {
@@ -102,17 +113,27 @@ function remember(pass) {
   } catch { /* armazenamento indisponivel */ }
 }
 
+let checkedAt = null;
+function setUpdated(when, online = true) {
+  const t = checkedAt ? checkedAt.toLocaleTimeString("pt-BR", { timeZone: TZ, hour: "2-digit", minute: "2-digit" }) : "—";
+  const box = $("updated");
+  box.replaceChildren(h("span", { class: "live" + (online ? "" : " off") }),
+    `Dados de ${when} · verificado às ${t}`);
+  box.dataset.when = when;
+}
+
 function enterApp() {
   $("lock").hidden = true;
   $("app").hidden = false;
   const when = store.generatedAt ? fmtTs(store.generatedAt) : "—";
-  $("updated").textContent = `Dados de ${when}`;
+  setUpdated(when);
   for (const k of Object.keys(loaded)) delete loaded[k];
   selectTab(currentTab);
 }
 
 async function unlock(pass, keep) {
   store = await loadStore(pass);
+  checkedAt = new Date();
   password = pass;
   remember(keep ? pass : "");
   enterApp();
@@ -122,14 +143,42 @@ function logout() {
   store = null;
   password = "";
   remember("");
-  chatHistory.length = 0;
-  sessionKey = "";
-  lsSet(KEY_STORAGE, "");
   $("app").hidden = true;
   $("lock").hidden = false;
   $("pw").value = "";
   $("pw").focus();
 }
+
+// ---------- atualização automática (a cada 60 s) ----------
+
+const POLL_MS = 60000;
+let polling = false;
+
+async function pollOnce() {
+  if (!store || polling || document.hidden) return;
+  polling = true;
+  try {
+    const raw = await fetchRaw("no-cache"); // revalida no servidor (304 quando nada mudou)
+    checkedAt = new Date();
+    if (raw === lastRaw) { setUpdated($("updated").dataset.when || "—"); return; }
+    // nao interrompe quem esta digitando numa busca; tenta de novo no proximo minuto
+    const a = document.activeElement;
+    if (a && a.matches && a.matches("main input, main select")) return;
+    const next = await openRaw(raw, password);
+    const scroll = window.scrollY;
+    store = next;
+    enterApp();
+    window.scrollTo(0, scroll);
+    showError("");
+  } catch (ex) {
+    if (ex instanceof WrongPasswordError) { logout(); $("lock-error").textContent = "A senha mudou. Entre de novo."; $("lock-error").hidden = false; return; }
+    setUpdated($("updated").dataset.when || "—", false);
+  } finally {
+    polling = false;
+  }
+}
+setInterval(pollOnce, POLL_MS);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) pollOnce(); });
 
 $("lock-form").addEventListener("submit", async (e) => {
   e.preventDefault();
@@ -155,6 +204,7 @@ $("refresh").addEventListener("click", async () => {
   btn.disabled = true;
   try {
     store = await loadStore(password);
+    checkedAt = new Date();
     enterApp();
     showError("");
   } catch (ex) {
@@ -168,7 +218,7 @@ $("refresh").addEventListener("click", async () => {
 
 const loaded = {};
 let currentTab = "resumo";
-const tabs = { resumo: renderResumo, membros: renderMembros, exmembros: renderExMembros, eventos: renderEventos, relatorios: renderRelatorios, chat: renderChat };
+const tabs = { resumo: renderResumo, graficos: renderGraficos, membros: renderMembros, exmembros: renderExMembros, eventos: renderEventos, relatorios: renderRelatorios };
 
 function selectTab(name) {
   currentTab = name;
@@ -213,6 +263,73 @@ function renderResumo(root) {
   root.replaceChildren(...parts);
 }
 
+// ---------- Gráficos ----------
+
+function renderGraficos(root) {
+  const data = store.members();
+  if (!data) { root.replaceChildren(noData()); return; }
+  const { state: st, events: evs } = store.raw();
+  const nowMs = Date.now();
+  const DAY = 86400000;
+  const resets = detectResets(evs, data.members.length);
+  const period = h("select", { "aria-label": "Período" },
+    [["7", "Últimos 7 dias"], ["30", "Últimos 30 dias"], ["90", "Últimos 90 dias"]]
+      .map(([v, t]) => h("option", { value: v }, t)));
+  const player = h("select", { "aria-label": "Jogador" },
+    data.members.map((m) => h("option", { value: m.tag }, `${m.name} (${fmtNum(m.trophies)})`)));
+  const grid = h("div", { class: "charts" });
+  const note = h("p", { class: "muted" });
+
+  function draw() {
+    const days = Number(period.value);
+    const since = nowMs - days * DAY;
+    const resetMarks = [...resets].map((ts) => ({ t: Date.parse(ts), label: "Reset de temporada" })).filter((m) => m.t >= since);
+    const daily = dailySeries(evs, resets, days, nowMs);
+    const dayLabel = (d) => d.day.slice(8, 10) + "/" + d.day.slice(5, 7);
+    const cats = (fn) => daily.map((d) => ({ label: dayLabel(d), tip: dayLabel(d), bars: fn(d) }));
+    const tag = player.value;
+    const who = data.members.find((m) => m.tag === tag);
+
+    grid.replaceChildren(
+      lineChart({
+        title: "Troféus do clube", series: [{ name: "Troféus", cls: "s1", step: true, points: clubSeries(st, evs, since, nowMs) }],
+        marks: resetMarks, note: resetMarks.length ? "A linha tracejada marca um reset de temporada (queda geral de troféus)." : "",
+      }),
+      barChart({
+        title: "Saldo de troféus por dia", note: "Soma das variações de todos os membros. Resets de temporada são ignorados.",
+        cats: cats((d) => [{ v: d.net, name: "Saldo", cls: d.net >= 0 ? "pos" : "neg" }]),
+        valueFmt: fmtSignedInt,
+      }),
+      barChart({
+        title: "Entradas e saídas por dia",
+        legend: [{ name: "Entradas", cls: "s1" }, { name: "Saídas", cls: "s2" }],
+        cats: cats((d) => [{ v: d.joined, name: "Entradas", cls: "s1" }, { v: d.left, name: "Saídas", cls: "s2" }]),
+        integer: true,
+      }),
+      hbarChart({
+        title: `Maiores ganhos (${days} dias)`, cls: "s1", valueFmt: fmtSignedInt,
+        rows: topGainers(st, evs, resets, since, nowMs, 10).map((g) => ({ label: g.name || g.tag, v: g.delta })),
+      }),
+      hbarChart({
+        title: "Membros por faixa de troféus", cls: "s1",
+        rows: histogram(st, 1000).map((b) => ({ label: `${fmtInt(b.from)}–${fmtInt(b.to)}`, v: b.count })),
+      }),
+      h("div", {},
+        h("div", { class: "toolbar" }, h("label", { class: "muted", for: "player-sel" }, "Jogador:"), player),
+        lineChart({
+          title: who ? `Troféus de ${who.name}` : "Troféus do jogador",
+          series: [{ name: "Troféus", cls: "s1", points: memberSeries(st, evs, tag, since, nowMs) }],
+        })),
+    );
+    note.textContent = `Calculado a partir dos eventos dos últimos 90 dias (${fmtNum(evs.length)} registros). O gráfico do clube é reconstruído a partir dos membros atuais.`;
+  }
+  player.id = "player-sel";
+  period.addEventListener("change", draw);
+  player.addEventListener("change", draw);
+  draw();
+  root.replaceChildren(h("div", { class: "toolbar" }, period), grid, note);
+}
+
 // ---------- Membros ----------
 
 function renderMembros(root) {
@@ -228,11 +345,15 @@ function renderMembros(root) {
     { key: "gain24h", label: "24h", num: true, signed: true },
     { key: "gain7d", label: "7d", num: true, signed: true },
     { key: "gain30d", label: "30d", num: true, signed: true },
+    { key: "spark", label: "Tendência 7d", get: (m) => m.gain7d, cell: (m) => h("td", {}, sparkline(sparks.get(m.tag))) },
     { key: "lastChange", label: "Última mudança" },
     { key: "daysIdle", label: "Dias parado", num: true, fmt: (n) => (n == null ? "" : Number(n).toFixed(1).replace(".", ",")) },
     { key: "status", label: "Status", badge: true },
     { key: "joinedAt", label: "Entrada registrada" },
   ];
+  const { state: st, events: evs } = store.raw();
+  const nowMs = Date.now();
+  const sparks = memberSeriesMap(st, evs, nowMs - 7 * 86400000, nowMs);
   let sortKey = "trophies", sortDir = -1, query = "";
   const search = h("input", { type: "search", placeholder: "Buscar nome ou tag", "aria-label": "Buscar membro" });
   const tbody = h("tbody");
@@ -253,6 +374,7 @@ function renderMembros(root) {
     tbody.replaceChildren(...rows.map((m) =>
       h("tr", {}, cols.map((c) => {
         const v = value(m, c);
+        if (c.cell) return c.cell(m);
         if (c.signed) return signedCell(v);
         if (c.badge) return h("td", {}, statusBadge(v));
         return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v) : (v ?? ""));
@@ -413,109 +535,6 @@ function renderRelatorios(root) {
     h("div", { class: "report-list" }, group("Semanais", "weekly", list.weekly), group("Diários", "daily", list.daily)),
     body));
   if (buttons[0]) buttons[0].click();
-}
-
-// ---------- Chat com IA ----------
-
-const chatHistory = []; // [{ role: "user" | "model", text }], fica so na memoria da aba
-let sessionKey = ""; // chave digitada, mantida ate sair (mesmo sem "lembrar")
-
-function lsGet(k) { try { return localStorage.getItem(k) || ""; } catch { return ""; } }
-function lsSet(k, v) {
-  try { if (v) localStorage.setItem(k, v); else localStorage.removeItem(k); } catch { /* armazenamento indisponivel */ }
-}
-
-const CHAT_EXAMPLES = [
-  "Quem está inativo há mais tempo?",
-  "Quem mais ganhou troféus nos últimos 7 dias?",
-  "Quem entrou ou saiu do clube esta semana?",
-  "Resuma o último relatório diário.",
-];
-
-function renderChat(root) {
-  const keyInput = h("input", { type: "password", autocomplete: "off", spellcheck: "false", placeholder: "Cole aqui a chave do Google AI Studio", "aria-label": "Chave da API do Gemini", value: lsGet(KEY_STORAGE) || sessionKey });
-  const modelInput = h("input", { type: "text", list: "model-list", spellcheck: "false", "aria-label": "Modelo", value: lsGet(MODEL_STORAGE) || DEFAULT_MODEL });
-  const datalist = h("datalist", { id: "model-list" }, MODEL_SUGGESTIONS.map((m) => h("option", { value: m })));
-  const remember = h("input", { type: "checkbox", id: "chat-remember", checked: Boolean(lsGet(KEY_STORAGE)) });
-  const status = h("p", { class: "muted", role: "status" });
-  const log = h("div", { class: "chat-log", "aria-live": "polite" });
-  const box = h("textarea", { rows: "2", maxlength: String(MAX_QUESTION), placeholder: "Pergunte algo sobre o clube…", "aria-label": "Pergunta" });
-  const send = h("button", { class: "btn", type: "submit" }, "Enviar");
-  const clear = h("button", { class: "btn secondary", type: "button" }, "Limpar conversa");
-  let busy = false;
-
-  const bubble = (m) => {
-    const el = h("div", { class: "msg " + (m.role === "user" ? "user" : "bot") });
-    if (m.role === "user") el.textContent = m.text;
-    else el.innerHTML = renderMarkdown(m.text); // renderMarkdown escapa todo o conteudo
-    return el;
-  };
-  function draw() {
-    if (!chatHistory.length) {
-      log.replaceChildren(h("div", { class: "chat-empty" },
-        h("p", { class: "muted" }, "Exemplos:"),
-        CHAT_EXAMPLES.map((q) => h("button", { type: "button", class: "chip", onclick: () => { box.value = q; box.focus(); } }, q))));
-      return;
-    }
-    log.replaceChildren(...chatHistory.map(bubble));
-    log.scrollTop = log.scrollHeight;
-  }
-
-  function saveSettings() {
-    sessionKey = keyInput.value.trim();
-    lsSet(KEY_STORAGE, remember.checked ? keyInput.value.trim() : "");
-    lsSet(MODEL_STORAGE, modelInput.value.trim() === DEFAULT_MODEL ? "" : modelInput.value.trim());
-  }
-  [keyInput, modelInput, remember].forEach((el) => el.addEventListener("change", saveSettings));
-
-  clear.addEventListener("click", () => { chatHistory.length = 0; status.textContent = ""; draw(); });
-  box.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { e.preventDefault(); form.requestSubmit(); }
-  });
-
-  const form = h("form", { class: "chat-form" }, box, h("div", { class: "toolbar" }, send, clear));
-  form.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    const q = box.value.trim();
-    if (!q || busy) return;
-    const key = keyInput.value.trim();
-    const model = modelInput.value.trim() || DEFAULT_MODEL;
-    if (!key) { status.textContent = "Cole sua chave do Google AI Studio acima para começar."; keyInput.focus(); return; }
-    if (!validModel(model)) { status.textContent = "Nome de modelo inválido."; modelInput.focus(); return; }
-    saveSettings();
-    busy = true; send.disabled = true;
-    status.textContent = "Pensando…";
-    chatHistory.push({ role: "user", text: q });
-    box.value = "";
-    draw();
-    try {
-      const system = buildSystemPrompt(buildClubContext(store));
-      const answer = await askGemini({ apiKey: key, model, system, history: chatHistory });
-      chatHistory.push({ role: "model", text: answer });
-      status.textContent = "";
-    } catch (ex) {
-      chatHistory.pop(); // a pergunta nao foi respondida: devolve ao campo para tentar de novo
-      box.value = q;
-      status.textContent = ex instanceof ChatError ? ex.message : "Erro inesperado ao falar com a IA.";
-    } finally {
-      busy = false; send.disabled = false;
-      draw();
-    }
-  });
-
-  root.replaceChildren(
-    h("div", { class: "notice" },
-      h("strong", {}, "Antes de usar: "),
-      "ao perguntar, nomes, tags e troféus dos membros são enviados ao Google. No plano gratuito do Google AI Studio, o Google pode usar esses dados para melhorar seus produtos (exceto no Reino Unido, Suíça e Espaço Econômico Europeu). Use só se todos no clube estiverem de acordo. A chave fica só neste navegador e nunca passa pelo painel."),
-    h("details", { class: "settings", open: !keyInput.value },
-      h("summary", {}, "Configurações da IA"),
-      h("div", { class: "settings-grid" },
-        h("label", {}, "Chave da API (grátis em aistudio.google.com/apikey)", keyInput),
-        h("label", {}, "Modelo", modelInput, datalist),
-        h("label", { class: "check", for: "chat-remember" }, remember, "Lembrar a chave neste aparelho (só use em aparelho seu; “Sair” apaga)"),
-        h("p", { class: "muted" }, "O plano gratuito tem limites por minuto e por dia. Se aparecer erro de limite, espere um pouco."))),
-    log, status, form);
-  draw();
 }
 
 // ---------- início ----------
