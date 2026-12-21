@@ -1,5 +1,6 @@
 // Consultas sobre o pacote de dados ja descriptografado (tudo roda no navegador).
 import { fromB64 } from "./crypto.js";
+import { listPlayers, playerDetail } from "./players.js";
 
 const EVENT_TYPES = new Set([
   "baseline", "member_joined", "member_left", "role_changed", "name_changed", "trophies_changed", "club_changed",
@@ -46,9 +47,33 @@ export function createStore(bundle, now = () => Date.now()) {
   const events = Array.isArray(bundle.events) ? bundle.events : [];
   const reports = bundle.reports || { daily: {}, weekly: {} };
 
-  return {
+  const history = bundle.history && Array.isArray(bundle.history.players) ? bundle.history : null;
+  const exList = () => (Array.isArray(bundle.exMembers) ? bundle.exMembers.filter((x) => x && typeof x.tag === "string") : []);
+  const metricsMap = () => new Map(((self.members() || {}).members || []).map((m) => [m.tag, m]));
+
+  const self = {
     generatedAt: bundle.generatedAt || null,
     hasData: Boolean(state),
+
+    /** Historico importado das planilhas manuais (ou null). */
+    history() { return history; },
+
+    /** Todas as pessoas conhecidas (membros, ex-membros da coleta e das planilhas). */
+    players() {
+      return listPlayers({ state, exMembers: exList(), history, metrics: metricsMap(), now: now() });
+    },
+
+    /** Todos os nomes ja usados por uma pessoa (para a busca). */
+    playerNames(tag) {
+      const hp = history ? history.players.find((x) => x.tag === tag) : null;
+      const ex = exList().find((x) => x.tag === tag);
+      return [...new Set([...(hp ? hp.names : []), ...(ex ? ex.names || [] : [])])];
+    },
+
+    /** Ficha completa de uma pessoa, juntando coleta e planilhas. */
+    player(tag) {
+      return playerDetail({ tag, state, exMembers: exList(), history, metrics: metricsMap(), events, now: now() });
+    },
 
     /** Estado atual e eventos brutos (90 dias), para os graficos. */
     raw() { return { state, events }; },
@@ -123,4 +148,5 @@ export function createStore(bundle, now = () => Date.now()) {
       return null;
     },
   };
+  return self;
 }

@@ -2,6 +2,7 @@ import { renderMarkdown } from "./md.js";
 import { decryptJson, WrongPasswordError } from "./crypto.js";
 import { createStore } from "./store.js";
 import { lineChart, barChart, hbarChart, sparkline, fmtInt, fmtSignedInt } from "./charts.js";
+import { STATUS_PT } from "./players.js";
 import { clubSeries, memberSeries, memberSeriesMap, dailySeries, topGainers, histogram, detectResets } from "./analytics.js";
 
 const ROLE_PT = { member: "Membro", senior: "Sênior", vicePresident: "Vice-presidente", president: "Presidente" };
@@ -128,6 +129,7 @@ function enterApp() {
   const when = store.generatedAt ? fmtTs(store.generatedAt) : "—";
   setUpdated(when);
   for (const k of Object.keys(loaded)) delete loaded[k];
+  renderPersonTabs();
   selectTab(currentTab);
 }
 
@@ -140,6 +142,8 @@ async function unlock(pass, keep) {
 }
 
 function logout() {
+  for (const tag of [...openTags]) closePerson(tag, false);
+  if (isPerson(currentTab)) currentTab = "resumo";
   store = null;
   password = "";
   remember("");
@@ -218,18 +222,72 @@ $("refresh").addEventListener("click", async () => {
 
 const loaded = {};
 let currentTab = "resumo";
-const tabs = { resumo: renderResumo, graficos: renderGraficos, membros: renderMembros, exmembros: renderExMembros, eventos: renderEventos, relatorios: renderRelatorios };
+const tabs = {
+  resumo: renderResumo, graficos: renderGraficos, membros: renderMembros, jogadores: renderJogadores,
+  exmembros: renderExMembros, eventos: renderEventos, relatorios: renderRelatorios,
+};
+
+const openTags = []; // abas de pessoas abertas (na ordem em que foram abertas)
+const MAX_PERSON_TABS = 12;
+const personSectionId = (tag) => "tab-p-" + tag.replace(/[^0-9A-Za-z]/g, "");
+const isPerson = (name) => name.startsWith("p:");
+const sectionFor = (name) => (isPerson(name) ? $(personSectionId(name.slice(2))) : $(`tab-${name}`));
 
 function selectTab(name) {
+  if (isPerson(name) && !openTags.includes(name.slice(2))) name = "resumo";
   currentTab = name;
-  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
-  for (const t of Object.keys(tabs)) $(`tab-${t}`).hidden = t !== name;
+  document.querySelectorAll(".tabs [role=tab]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === name)));
+  const target = sectionFor(name);
+  document.querySelectorAll("main > section").forEach((sec) => { sec.hidden = sec !== target; });
   showError("");
-  if (!loaded[name]) {
+  if (!loaded[name] && target) {
     loaded[name] = true;
-    try { tabs[name]($(`tab-${name}`)); } catch (e) { loaded[name] = false; showError(e.message); }
+    try {
+      if (isPerson(name)) renderPessoa(target, name.slice(2)); else tabs[name](target);
+    } catch (e) { loaded[name] = false; showError(e.message); }
   }
 }
+
+function renderPersonTabs() {
+  const nav = document.querySelector(".tabs");
+  nav.querySelectorAll(".ptab").forEach((e) => e.remove());
+  for (const tag of openTags) {
+    const d = store ? store.player(tag) : null;
+    const name = d ? d.name : tag;
+    nav.append(h("span", { class: "ptab" },
+      h("button", { role: "tab", "data-tab": "p:" + tag, "aria-selected": "false", onclick: () => selectTab("p:" + tag) },
+        name.length > 18 ? name.slice(0, 17) + "…" : name),
+      h("button", { class: "ptab-close", type: "button", "aria-label": `Fechar a aba de ${name}`, onclick: () => closePerson(tag) }, "×")));
+  }
+}
+
+function openPerson(tag) {
+  if (!store || !store.player(tag)) { showError("Não encontrei essa pessoa nos dados."); return; }
+  if (!openTags.includes(tag)) {
+    if (openTags.length >= MAX_PERSON_TABS) closePerson(openTags[0], false);
+    openTags.push(tag);
+    document.querySelector("main").append(h("section", { id: personSectionId(tag), role: "tabpanel", hidden: true }));
+    renderPersonTabs();
+  }
+  selectTab("p:" + tag);
+  window.scrollTo(0, 0);
+}
+
+function closePerson(tag, reselect = true) {
+  const i = openTags.indexOf(tag);
+  if (i < 0) return;
+  openTags.splice(i, 1);
+  const sec = $(personSectionId(tag));
+  if (sec) sec.remove();
+  delete loaded["p:" + tag];
+  renderPersonTabs();
+  if (reselect && currentTab === "p:" + tag) selectTab("jogadores");
+  else if (reselect) selectTab(currentTab);
+}
+
+const personLink = (tag, label) => h("button", {
+  class: "link", type: "button", title: "Abrir a aba desta pessoa", onclick: () => openPerson(tag),
+}, label || tag);
 
 const noData = () => h("p", { class: "empty" }, "Ainda não há dados coletados.");
 
@@ -261,6 +319,167 @@ function renderResumo(root) {
     parts.push(h("h2", {}, "Último relatório diário"), body);
   }
   root.replaceChildren(...parts);
+}
+
+// ---------- Jogadores (todas as pessoas conhecidas) ----------
+
+const fmtDay = (iso) => (iso ? String(iso).slice(0, 10).split("-").reverse().join("/") : "");
+const statusClass = (st) => (st === "member" ? "ok" : st === "expelled" || st === "banned" ? "bad" : "");
+
+function renderJogadores(root) {
+  const all = store.players();
+  if (!all.length) { root.replaceChildren(noData()); return; }
+  const hasHistory = Boolean(store.history());
+  const cols = [
+    { key: "name", label: "Nome", cell: (p) => h("td", {}, personLink(p.tag, p.name)) },
+    { key: "tag", label: "Tag" },
+    { key: "status", label: "Situação", get: (p) => STATUS_PT[p.status] || p.status, cell: (p) => h("td", {}, h("span", { class: "badge " + statusClass(p.status) }, STATUS_PT[p.status] || p.status)) },
+    { key: "role", label: "Cargo", get: (p) => rolePt(p.role) },
+    { key: "trophies", label: "Troféus", num: true, fmt: (v, p) => (v == null ? "" : (p.trophiesApprox ? "≈ " : "") + fmtNum(v)) },
+    { key: "joinedAt", label: "Entrou", fmt: fmtDay },
+    { key: "leftAt", label: "Saiu", fmt: fmtDay },
+    { key: "tenureDays", label: "Dias no clube", num: true, fmt: fmtNum },
+    { key: "pig", label: "Pig", num: true, fmt: fmtNum },
+  ];
+  let sortKey = null, sortDir = -1, query = "", filter = ""; // sem ordenação escolhida: membros atuais primeiro, por troféus
+  const search = h("input", { type: "search", placeholder: "Buscar nome, nome antigo ou tag", "aria-label": "Buscar pessoa" });
+  const select = h("select", { "aria-label": "Situação" },
+    [["", "Todos"], ["member", "Membros atuais"], ["gone", "Quem já saiu"], ["left", "Saiu"], ["expelled", "Expulsos"], ["banned", "Banidos"]]
+      .map(([v, t]) => h("option", { value: v }, t)));
+  const info = h("p", { class: "muted" });
+  const tbody = h("tbody"), thead = h("tr");
+  const value = (p, c) => (c.get ? c.get(p) : p[c.key]);
+
+  function draw() {
+    const q = query.toLowerCase();
+    let rows = all.filter((p) => !filter || (filter === "gone" ? p.status !== "member" : p.status === filter));
+    if (q) {
+      rows = rows.filter((p) => {
+        const d = store.playerNames(p.tag);
+        return `${p.name} ${p.tag} ${d.join(" ")}`.toLowerCase().includes(q);
+      });
+    }
+    const col = cols.find((c) => c.key === sortKey);
+    if (col) {
+      rows = [...rows].sort((a, b) => {
+        const va = value(a, col), vb = value(b, col);
+        if (va == null || va === "") return 1;
+        if (vb == null || vb === "") return -1;
+        return (typeof va === "number" && typeof vb === "number" ? va - vb : String(va).localeCompare(String(vb), "pt-BR")) * sortDir;
+      });
+    }
+    info.textContent = `${fmtNum(rows.length)} pessoa(s).`;
+    tbody.replaceChildren(...rows.map((p) => h("tr", {}, cols.map((c) => {
+      if (c.cell) return c.cell(p);
+      const v = value(p, c);
+      return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v, p) : (v ?? ""));
+    }))));
+    thead.replaceChildren(...cols.map((c) => h("th", {
+      class: "sortable" + (c.num ? " num" : ""),
+      "aria-sort": sortKey === c.key ? (sortDir > 0 ? "ascending" : "descending") : "none",
+      onclick: () => { sortDir = sortKey === c.key ? -sortDir : (c.num ? -1 : 1); sortKey = c.key; draw(); },
+    }, c.label + (sortKey === c.key ? (sortDir > 0 ? " ▲" : " ▼") : ""))));
+  }
+  search.addEventListener("input", () => { query = search.value.trim(); draw(); });
+  select.addEventListener("change", () => { filter = select.value; draw(); });
+  draw();
+
+  root.replaceChildren(
+    h("div", { class: "toolbar" }, search, select),
+    info,
+    h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, thead), tbody)),
+    h("p", { class: "muted" }, hasHistory
+      ? "Clique no nome para abrir a aba da pessoa. “≈” = valor aproximado das planilhas manuais (anotado em milhares); sem “≈” = valor exato da coleta pela API."
+      : "O histórico das planilhas ainda não foi importado: aqui só aparecem as pessoas vistas desde o início da coleta pela API (veja o README, “Importar planilhas antigas”)."),
+  );
+}
+
+// ---------- Aba de uma pessoa ----------
+
+function renderPessoa(root, tag) {
+  const d = store.player(tag);
+  if (!d) { root.replaceChildren(h("p", { class: "empty" }, "Pessoa não encontrada.")); return; }
+  const card = (label, value, cls = "") => (value == null || value === "" ? null
+    : h("div", { class: "card" }, h("div", { class: "label" }, label), h("div", { class: "value " + cls }, value)));
+  const m = d.metrics;
+  const pigLast = d.pigSeries.length ? d.pigSeries[d.pigSeries.length - 1].v : null;
+  const isMember = d.status === "member";
+  const left = d.leftSuspect ? `data inválida (${d.leftRaw || "?"})` : d.leftAt ? (d.leftApprox ? "~" : "") + fmtDay(d.leftAt) : "";
+
+  const head = h("div", { class: "person-head" },
+    h("h2", {}, d.name),
+    h("span", { class: "badge " + statusClass(d.status) }, STATUS_PT[d.status] || d.status),
+    d.role ? h("span", { class: "badge" }, rolePt(d.role)) : null,
+    h("span", { class: "muted" }, d.tag),
+    h("span", { class: "spacer" }),
+    h("button", { class: "btn secondary", type: "button", onclick: () => closePerson(tag) }, "Fechar aba"));
+  const aliases = d.names.filter((n) => n !== d.name);
+
+  const cards = h("div", { class: "cards" },
+    card(isMember ? "Troféus" : "Troféus ao sair", d.trophies != null ? (d.trophiesApprox ? "≈ " : "") + fmtNum(d.trophies) : ""),
+    card("Entrou em", fmtDay(d.joinedAt)),
+    card("Tempo no clube", d.tenureDays != null ? `${fmtNum(d.tenureDays)} dias` : ""),
+    isMember ? null : card("Saída", left),
+    isMember ? null : card("Tipo de saída", d.exitType && d.exitType !== "unknown" ? STATUS_PT[d.exitType] + (d.exitCount > 1 ? ` (${d.exitCount}ª vez)` : "") : ""),
+    card("Pig", pigLast != null ? fmtNum(pigLast) : ""),
+    card("Discord", d.discord),
+    d.sixMonthsDone ? card("6 meses", "⭐ completou") : (d.sixMonthsAt && isMember ? card("6 meses em", fmtDay(d.sixMonthsAt)) : null),
+    m && m.gain24h != null ? card("Troféus 24h", fmtSigned(m.gain24h), m.gain24h > 0 ? "pos" : m.gain24h < 0 ? "neg" : "") : null,
+    m && m.gain7d != null ? card("Troféus 7d", fmtSigned(m.gain7d), m.gain7d > 0 ? "pos" : m.gain7d < 0 ? "neg" : "") : null,
+    m && m.gain30d != null ? card("Troféus 30d", fmtSigned(m.gain30d), m.gain30d > 0 ? "pos" : m.gain30d < 0 ? "neg" : "") : null,
+    m && m.status ? card("Atividade", m.status) : null,
+  );
+
+  const notes = [];
+  if (d.reason) notes.push(h("li", {}, h("strong", {}, "Motivo: "), d.reason));
+  if (d.permaban) notes.push(h("li", {}, "Banimento permanente."));
+  if (d.pastExit) {
+    const p = d.pastExit;
+    notes.push(h("li", {}, h("strong", {}, "Saída anterior: "),
+      `${STATUS_PT[p.exitType] || "Saiu"}${p.leftAt ? " em " + (p.leftApprox ? "~" : "") + fmtDay(p.leftAt) : ""}${p.reason ? " · " + p.reason : ""}`));
+  }
+  for (const n of d.notes) notes.push(h("li", {}, h("strong", {}, "Anotação: "), n));
+
+  // ---- gráfico de troféus (planilha aproximada + API exata) ----
+  const chartBox = h("div", {});
+  const range = h("select", { "aria-label": "Período do gráfico" },
+    [["0", "Tudo"], ["365", "Último ano"], ["90", "Últimos 90 dias"], ["30", "Últimos 30 dias"], ["7", "Últimos 7 dias"]]
+      .map(([v, t]) => h("option", { value: v }, t)));
+  function drawChart() {
+    const days = Number(range.value);
+    const since = days ? Date.now() - days * 86400000 : 0;
+    const series = [];
+    const hs = d.histSeries.filter((p) => p.t >= since);
+    const as = d.apiSeries.filter((p) => p.t >= since);
+    if (hs.length >= 2) series.push({ name: "Planilha (aprox.)", cls: "s2", points: hs });
+    if (as.length >= 2) series.push({ name: "Coleta (exato)", cls: "s1", points: as });
+    chartBox.replaceChildren(series.length
+      ? lineChart({ title: "Troféus ao longo do tempo", series })
+      : h("p", { class: "empty" }, "Ainda não há pontos suficientes de troféus neste período."));
+  }
+  range.addEventListener("change", drawChart);
+  drawChart();
+
+  const pigBox = d.pigSeries.length >= 2
+    ? lineChart({ title: "Pig (contagem anotada na planilha)", series: [{ name: "Pig", cls: "s1", step: true, points: d.pigSeries }], yMin: 0 })
+    : null;
+
+  const rows = d.timeline.slice(0, 150).map((it) => h("tr", {},
+    h("td", {}, (it.approx ? "≈ " : "") + new Date(it.t).toLocaleDateString("pt-BR", { timeZone: TZ })), h("td", {}, it.text)));
+
+  root.replaceChildren(
+    head,
+    aliases.length ? h("p", { class: "muted" }, "Já usou os nomes: ", aliases.join(" → "), " → ", d.name) : null,
+    cards,
+    notes.length ? h("ul", { class: "notes" }, notes) : null,
+    h("div", { class: "toolbar" }, h("span", { class: "muted" }, "Período:"), range),
+    h("div", { class: "charts person-charts" }, chartBox, pigBox),
+    h("h2", {}, "Linha do tempo"),
+    rows.length
+      ? h("div", { class: "table-wrap" }, h("table", {}, h("thead", {}, h("tr", {}, h("th", {}, "Quando"), h("th", {}, "O que aconteceu"))), h("tbody", {}, rows)))
+      : h("p", { class: "empty" }, "Sem registros."),
+    h("p", { class: "muted" }, "Planilha = valores anotados à mão (aproximados, em milhares de troféus; “≈” nas datas = visto na planilha daquele dia). Coleta = valores exatos da API, desde que ela começou."),
+  );
 }
 
 // ---------- Gráficos ----------
@@ -338,7 +557,7 @@ function renderMembros(root) {
 
   const cols = [
     { key: "rank", label: "#", num: true },
-    { key: "name", label: "Nome" },
+    { key: "name", label: "Nome", cell: (m) => h("td", {}, personLink(m.tag, m.name)) },
     { key: "tag", label: "Tag" },
     { key: "role", label: "Cargo", get: (m) => rolePt(m.role) },
     { key: "trophies", label: "Troféus", num: true, fmt: fmtNum },
@@ -412,7 +631,7 @@ function renderExMembros(root) {
   }
   const dash = (v) => (v == null || v === "" ? "" : v);
   const cols = [
-    { key: "name", label: "Nome" },
+    { key: "name", label: "Nome", cell: (x) => h("td", {}, personLink(x.tag, x.name)) },
     { key: "tag", label: "Tag" },
     { key: "last_role", label: "Último cargo", get: (x) => rolePt(x.last_role) },
     { key: "left_at", label: "Saiu em", fmt: (v) => (v ? fmtTs(v) : "") },
@@ -448,6 +667,7 @@ function renderExMembros(root) {
     tbody.replaceChildren(...rows.map((x) =>
       h("tr", {}, cols.map((c) => {
         const v = value(x, c);
+        if (c.cell) return c.cell(x);
         if (c.signed) return signedCell(v);
         return h("td", { class: c.num ? "num" : "" }, c.fmt ? c.fmt(v, x) : dash(v));
       })),
@@ -490,7 +710,7 @@ function renderEventos(root) {
     const r = store.events({ days: days.value, type: type.value, q: q.value, limit: 500 });
     tbody.replaceChildren(...r.events.map((ev) =>
       h("tr", {}, h("td", {}, fmtTs(ev.ts)), h("td", {}, TYPE_PT[ev.type] || ev.type),
-        h("td", {}, eventPlayer(ev)), h("td", {}, ev.tag || ""), h("td", {}, eventDetail(ev)))));
+        h("td", {}, ev.tag ? personLink(ev.tag, eventPlayer(ev) || ev.tag) : eventPlayer(ev)), h("td", {}, ev.tag || ""), h("td", {}, eventDetail(ev)))));
     info.textContent = `${fmtNum(r.total)} evento(s)` + (r.truncated ? `; mostrando os ${fmtNum(r.events.length)} mais recentes. Refine os filtros.` : ".");
   }
   [days, type].forEach((el) => el.addEventListener("change", load));
@@ -539,7 +759,7 @@ function renderRelatorios(root) {
 
 // ---------- início ----------
 
-document.querySelectorAll(".tabs button").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
+document.querySelectorAll(".tabs > button[data-tab]").forEach((b) => b.addEventListener("click", () => selectTab(b.dataset.tab)));
 
 (async function autoUnlock() {
   let saved = "";

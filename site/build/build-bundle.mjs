@@ -33,6 +33,16 @@ export async function buildBundle(dataDir, now = Date.now()) {
     try { const j = JSON.parse(exJsonBuf.toString("utf8")); if (Array.isArray(j)) exMembers = j; } catch { /* arquivo corrompido: ignora */ }
   }
 
+  // Historico das planilhas manuais (gerado por import_history.py); opcional.
+  let history = null;
+  const histBuf = await readIf(path.join(dataDir, "history", "history.json"));
+  if (histBuf) {
+    try {
+      const j = JSON.parse(histBuf.toString("utf8"));
+      if (j && Array.isArray(j.players)) history = j;
+    } catch { /* arquivo corrompido: ignora */ }
+  }
+
   const cutoff = now - EVENT_DAYS * 86400000;
   const events = [];
   for (const name of (await listIf(path.join(dataDir, "events"))).filter((n) => MONTH_FILE.test(n)).sort()) {
@@ -58,6 +68,7 @@ export async function buildBundle(dataDir, now = Date.now()) {
     state: stateBuf ? JSON.parse(stateBuf.toString("utf8")) : null,
     membersCsv: csvBuf ? csvBuf.toString("utf8") : null,
     exMembers,
+    history,
     exMembersCsv: exCsvBuf ? exCsvBuf.toString("utf8") : null,
     xlsxB64: xlsxBuf ? toB64(new Uint8Array(xlsxBuf)) : null,
     events,
@@ -79,6 +90,7 @@ export async function buildSite({ dataDir, outDir, publicDir, password, now = Da
     members: bundle.state ? Object.keys(bundle.state.members || {}).length : 0,
     events: bundle.events.length,
     exMembers: bundle.exMembers.length,
+    history: bundle.history ? bundle.history.players.length : 0,
     daily: Object.keys(bundle.reports.daily).length,
     weekly: Object.keys(bundle.reports.weekly).length,
     bytes: Buffer.byteLength(json),
@@ -100,7 +112,7 @@ if (isMain) {
       publicDir: path.resolve(here, "..", "public"),
       password: process.env.SITE_PASSWORD || "",
     });
-    console.log(`ok: ${r.members} membros, ${r.events} eventos, ${r.exMembers} ex-membros, ${r.daily} relatórios diários, ${r.weekly} semanais; pacote de ${(r.bytes / 1024).toFixed(0)} KB`);
+    console.log(`ok: ${r.members} membros, ${r.events} eventos, ${r.exMembers} ex-membros, ${r.history} jogadores no histórico, ${r.daily} relatórios diários, ${r.weekly} semanais; pacote de ${(r.bytes / 1024).toFixed(0)} KB`);
   } catch (e) {
     console.error("erro:", e.message);
     process.exit(2);

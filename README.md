@@ -6,6 +6,7 @@ Consulta o clube na API oficial do Brawl Stars a cada 60 s, registra só o que m
 - **Repositório de dados (privado):** recebe todos os dados, a planilha e os relatórios. Ninguém vê nomes, tags ou troféus.
 
 ## O que é salvo (no repositório privado)
+(Além do que está listado abaixo, `history/history.json` guarda o histórico importado das planilhas manuais; veja “Importar planilhas antigas”.)
 
 | Caminho | Conteúdo |
 |---|---|
@@ -80,6 +81,24 @@ Resultado típico: uma mudança no jogo aparece no painel aberto em cerca de 2 a
 **Frequência.** O agendador do GitHub atrasa e pode deixar pequenos intervalos entre rodadas. As mudanças do intervalo entram na consulta seguinte, e os deltas são somados.
 
 **O que fica público.** Só o código e os logs do Actions, que mostram contagens e nunca nomes.
+
+## Importar planilhas antigas (histórico manual)
+As planilhas que você anotou à mão (`Clube brawl stars (DD-MM-AAAA_HHh-MMm).xlsx`) viram o **histórico** de cada pessoa no painel: troféus ao longo do ano (aproximados, em milhares), cargos, Pig, Discord, nomes antigos, data de entrada, saída/expulsão/banimento e motivo.
+
+- **Não** são importados: "Informações diversas", "Dias off p/ ser expulso" e "Safe?".
+- As colunas são lidas pelo **nome do cabeçalho**, então os layouts diferentes ao longo do ano funcionam juntos.
+- Quem aparece na lista de membros da última planilha é "Membro" (mesmo que já tenha sido expulso antes: a saída anterior fica registrada).
+- Datas de saída no futuro (erro de digitação) não são usadas; a pessoa fica com "data inválida" na ficha.
+
+Como gerar (precisa de Python e `pip install openpyxl`):
+
+```
+python import_history.py --src "pasta com os .xlsx" --data-dir data
+```
+
+Isso cria `data/history/history.json`. **Envie esse arquivo para o repositório privado de dados** (pasta `history/`, pela interface web: Add file → Upload files). O painel o inclui no pacote criptografado na próxima publicação; o arquivo nunca vai para o repositório público. Para atualizar o histórico, rode de novo com as planilhas novas e substitua o arquivo.
+
+No painel: a aba **Jogadores** lista todo mundo (atuais e ex-membros); clicar num nome (em Membros, Ex-membros, Eventos ou Jogadores) abre uma **aba só daquela pessoa**, com ficha, gráfico de troféus (planilha aproximada + coleta exata) e linha do tempo.
 
 ## Rodar localmente
 

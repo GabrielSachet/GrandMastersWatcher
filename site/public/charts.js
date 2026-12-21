@@ -113,7 +113,7 @@ export function lineChart({ title, note, series, marks = [], valueFmt = fmtInt, 
   let lo = Math.min(...all.map((p) => p.v)), hi = Math.max(...all.map((p) => p.v));
   if (yMin != null) lo = Math.min(lo, yMin);
   const pad = (hi - lo) * 0.08 || 1;
-  const ticks = niceTicks(lo - pad, hi + pad);
+  const ticks = niceTicks(yMin != null ? Math.max(yMin, lo - pad) : lo - pad, hi + pad);
   const y0 = ticks[0], y1 = ticks[ticks.length - 1];
   const X = (t) => L + ((t - t0) / (t1 - t0 || 1)) * (W - L - R);
   const Y = (v) => T + (1 - (v - y0) / (y1 - y0 || 1)) * (H - T - B);
@@ -148,7 +148,9 @@ export function lineChart({ title, note, series, marks = [], valueFmt = fmtInt, 
   const hit = el("rect", { x: L, y: T, width: W - L - R, height: H - T - B, class: "hit" });
   svg.append(hit);
 
-  function valueAt(s, t) { // degrau: ultimo ponto <= t; linha: ponto mais proximo
+  function valueAt(s, t) { // degrau: ultimo ponto <= t; linha: ponto mais proximo (null fora do alcance da serie)
+    const slack = (t1 - t0) * 0.02;
+    if (t < s.points[0].t - slack || t > s.points[s.points.length - 1].t + slack) return null;
     let best = s.points[0];
     for (const p of s.points) { if (p.t <= t) best = p; else break; }
     if (!s.step) {
@@ -164,6 +166,7 @@ export function lineChart({ title, note, series, marks = [], valueFmt = fmtInt, 
     const lines = [fmtFull(t)];
     series.forEach((s, i) => {
       const p = valueAt(s, t);
+      if (!p) { dots[i].setAttribute("visibility", "hidden"); return; }
       dots[i].setAttribute("cx", X(p.t));
       dots[i].setAttribute("cy", Y(p.v));
       dots[i].setAttribute("visibility", "visible");
@@ -183,6 +186,11 @@ export function lineChart({ title, note, series, marks = [], valueFmt = fmtInt, 
 }
 
 function tableForSeries(series, fmt) {
+  if (series.length > 1) { // series com pontos em instantes diferentes: uma linha por ponto
+    const rows = series.flatMap((s, si) => s.points.map((p) => ({ t: p.t, si, v: p.v })))
+      .sort((a, b) => b.t - a.t).slice(0, 300);
+    return rows.map((r) => [fmtFull(r.t), ...series.map((_, i) => (i === r.si ? fmt(r.v) : ""))]);
+  }
   const first = series[0] ? series[0].points : [];
   const step = Math.max(1, Math.ceil(first.length / 200)); // tabela enxuta
   const rows = [];

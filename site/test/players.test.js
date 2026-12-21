@@ -1,0 +1,97 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+import os from "node:os";
+import path from "node:path";
+import { buildBundle } from "../build/build-bundle.mjs";
+import { createStore } from "../public/store.js";
+import { listPlayers, playerDetail, apiTrophySeries, dayOf } from "../public/players.js";
+
+const NOW = Date.parse("2026-12-21T12:00:00Z");
+const state = { club_tag: "#C", club: { name: "C", trophies: 3 }, members: {
+  "#A": { name: "Ana", role: "senior", trophies: 55000 },
+  "#R": { name: "Rita", role: "member", trophies: 40000 },
+} };
+const exMembers = [{ tag: "#X", name: "Xavi", last_role: "member", left_at: "2026-12-20T20:56:44Z", trophies_at_exit: 98321, names: ["Xavi"], first_joined_at: null }];
+const history = { v: 1, snapshots: [], players: [
+  { tag: "#A", name: "Ana", names: ["Aninha", "Ana"], status: "member", role: "senior", joinedAt: "2026-01-10", discord: "ana_d", notes: ["amiga da Rita"],
+    trophiesK: [[Date.parse("2026-06-01T12:00:00Z"), 50.1], [Date.parse("2026-07-01T12:00:00Z"), 52.4]], roles: [[Date.parse("2026-06-01T12:00:00Z"), "member"], [Date.parse("2026-07-01T12:00:00Z"), "senior"]],
+    pig: [[Date.parse("2026-06-01T12:00:00Z"), 1], [Date.parse("2026-07-01T12:00:00Z"), 4]], sixMonthsDone: true, sixMonthsAt: "2026-07-10" },
+  { tag: "#X", name: "Xavi", names: ["Xavi"], status: "expelled", exitType: "expelled", exitCount: 2, leftAt: "2026-12-20", reason: "3 dias off", permaban: false,
+    joinedAt: "2026-12-07", trophiesK: [[Date.parse("2026-12-10T12:00:00Z"), 98.3]], roles: [], pig: [] },
+  { tag: "#Z", name: "Zeca", names: ["Zeca", "Zequinha"], status: "left", exitType: "left", leftAt: "2026-03-01", joinedAt: "2026-02-01", trophiesK: [[1, 30]], roles: [], pig: [] },
+] };
+const events = [
+  { ts: "2026-12-19T10:00:00Z", type: "trophies_changed", tag: "#A", name: "Ana", old: 54000, new: 55000, delta: 1000 },
+  { ts: "2026-12-20T20:56:44Z", type: "member_left", tag: "#X", name: "Xavi", role: "member", trophies: 98321 },
+  { ts: "2026-12-20T09:00:00Z", type: "name_changed", tag: "#A", old: "Aninha2", new: "Ana" },
+];
+
+test("listPlayers une API e planilhas, API manda no que é atual", () => {
+  const rows = listPlayers({ state, exMembers, history, now: NOW });
+  const by = Object.fromEntries(rows.map((r) => [r.tag, r]));
+  assert.equal(rows.length, 4); // A, R, X, Z
+  assert.equal(by["#A"].trophies, 55000);
+  assert.equal(by["#A"].trophiesApprox, false);
+  assert.equal(by["#R"].status, "member");
+  assert.equal(by["#X"].status, "expelled"); // planilha sabe o tipo de saída; API só sabe que saiu
+  assert.equal(by["#X"].trophies, 98321);
+  assert.equal(by["#Z"].trophiesApprox, true);
+  assert.equal(by["#Z"].trophies, 30000);
+  assert.equal(by["#Z"].tenureDays, 28);
+  assert.equal(rows[0].status, "member");
+  assert.ok(rows.slice(0, 2).every((r) => r.status === "member"));
+});
+
+test("sem histórico, ex-membro da API aparece como 'Saiu'", () => {
+  const rows = listPlayers({ state, exMembers, history: null, now: NOW });
+  assert.equal(rows.find((r) => r.tag === "#X").status, "left");
+  assert.equal(rows.find((r) => r.tag === "#X").leftAt, dayOf(Date.parse("2026-12-20T20:56:44Z")));
+});
+
+test("playerDetail junta nomes, séries e linha do tempo", () => {
+  const d = playerDetail({ tag: "#A", state, exMembers, history, events, now: NOW });
+  assert.deepEqual(d.names.slice(0, 2), ["Aninha", "Ana"]);
+  assert.ok(d.names.includes("Aninha2"));
+  assert.equal(d.histSeries[1].v, 52400);
+  assert.equal(d.apiSeries.at(-1).v, 55000);
+  assert.equal(d.discord, "ana_d");
+  const kinds = d.timeline.map((t) => t.kind);
+  assert.ok(kinds.includes("join") && kinds.includes("milestone") && kinds.includes("role") && kinds.includes("name"));
+  for (let i = 1; i < d.timeline.length; i++) assert.ok(d.timeline[i - 1].t >= d.timeline[i].t);
+});
+
+test("playerDetail de quem saiu mostra a saída e a série da API termina nela", () => {
+  const d = playerDetail({ tag: "#X", state, exMembers, history, events, now: NOW });
+  assert.equal(d.exitCount, 2);
+  assert.ok(d.timeline.some((t) => t.kind === "leave" && t.text.includes("Expulso") && t.text.includes("2ª vez")));
+  assert.equal(d.apiSeries.at(-1).t, Date.parse("2026-12-20T20:56:44Z"));
+  assert.equal(playerDetail({ tag: "#nope", state, exMembers, history, events, now: NOW }), null);
+});
+
+test("apiTrophySeries começa no valor antigo do primeiro evento", () => {
+  const s = apiTrophySeries(events, "#A", 55000, NOW);
+  assert.deepEqual(s.map((p) => p.v), [54000, 55000, 55000]);
+});
+
+test("store expõe players/player e funciona sem histórico", () => {
+  const st = createStore({ state, events, exMembers, history, generatedAt: "x" }, () => NOW);
+  assert.equal(st.players().length, 4);
+  assert.equal(st.player("#Z").names.includes("Zequinha"), true);
+  assert.deepEqual(st.playerNames("#Z"), ["Zeca", "Zequinha"]);
+  const bare = createStore({ state, events: [], exMembers: [] }, () => NOW);
+  assert.equal(bare.history(), null);
+  assert.equal(bare.players().length, 2);
+});
+
+test("buildBundle inclui o histórico e ignora arquivo corrompido", async () => {
+  const d = await fs.mkdtemp(path.join(os.tmpdir(), "bshist-"));
+  await fs.mkdir(path.join(d, "history"), { recursive: true });
+  await fs.writeFile(path.join(d, "state.json"), JSON.stringify(state));
+  await fs.writeFile(path.join(d, "history", "history.json"), JSON.stringify(history));
+  const b = await buildBundle(d, NOW);
+  assert.equal(b.history.players.length, 3);
+  await fs.writeFile(path.join(d, "history", "history.json"), "{quebrado");
+  assert.equal((await buildBundle(d, NOW)).history, null);
+  await fs.rm(d, { recursive: true, force: true });
+});
